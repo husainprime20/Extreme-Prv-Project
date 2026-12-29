@@ -88,13 +88,20 @@ jobs:
           $code | Out-File -Encoding utf8 construct_check.py
           python construct_check.py 2>&1 | Tee-Object -FilePath construct-out.txt
           if ($LASTEXITCODE -ne 0) {
+            $trace = (Get-Content construct-out.txt -Raw)
+            # ::error:: becomes a check-run annotation (readable via API)
+            $esc = $trace.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+            Write-Host "::error title=MainWindow construct traceback::$esc"
             $pr = gh pr list --head $env:GITHUB_REF_NAME --state open --json number --jq '.[0].number'
             if ($pr) {
               "Startup construct FAILED (run $env:GITHUB_RUN_ID, commit $env:GITHUB_SHA) - traceback:" | Out-File -Encoding utf8 pr-body.md
               Get-Content construct-out.txt | Out-File -Append -Encoding utf8 pr-body.md
               gh pr comment $pr --body-file pr-body.md
+              Write-Host "::notice::posted traceback comment to PR $pr (exit $LASTEXITCODE)"
+            } else {
+              Write-Host "::error::no open PR found for head $env:GITHUB_REF_NAME"
             }
-            throw "MainWindow construction failed (see PR comment)"
+            throw "MainWindow construction failed (see annotation/PR comment)"
           }
           Write-Host "Construct check OK"
 
