@@ -9,6 +9,7 @@ on:
 
 permissions:
   contents: write
+  pull-requests: write
 
 jobs:
   test:
@@ -56,6 +57,46 @@ jobs:
             throw "ExtremeAppPlayer.exe was not produced"
           }
           Get-ChildItem dist\ExtremeAppPlayer | Select-Object -First 10
+
+      - name: Startup construct check (offscreen, traceback -> PR comment)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Deterministic startup gate: build the real MainWindow with the
+          # offscreen Qt platform and fail with the exact traceback. A
+          # windowed exe hides crashes in a dialog, so this is the only
+          # reliable way to see startup errors in CI. On failure the
+          # traceback is also posted as a PR comment for visibility.
+          $env:QT_QPA_PLATFORM = "offscreen"
+          $env:EXTREMEAPLAYER_HOME = "$env:RUNNER_TEMP\ExtremeSmoke"
+          $code = @'
+          import os, sys, traceback
+          os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+          try:
+              from PySide6.QtWidgets import QApplication
+              from app.core.paths import AppPaths
+              from app.ui.main_window import MainWindow
+              app = QApplication(sys.argv)
+              w = MainWindow(AppPaths.default())
+              w.show()
+              print("CONSTRUCT-OK title=" + w.windowTitle())
+          except Exception:
+              traceback.print_exc()
+              sys.exit(1)
+          '@
+          $code | Out-File -Encoding utf8 construct_check.py
+          python construct_check.py 2>&1 | Tee-Object -FilePath construct-out.txt
+          if ($LASTEXITCODE -ne 0) {
+            $pr = gh pr list --head $env:GITHUB_REF_NAME --state open --json number --jq '.[0].number'
+            if ($pr) {
+              "Startup construct FAILED (run $env:GITHUB_RUN_ID, commit $env:GITHUB_SHA) - traceback:" | Out-File -Encoding utf8 pr-body.md
+              Get-Content construct-out.txt | Out-File -Append -Encoding utf8 pr-body.md
+              gh pr comment $pr --body-file pr-body.md
+            }
+            throw "MainWindow construction failed (see PR comment)"
+          }
+          Write-Host "Construct check OK"
 
       - name: Smoke-launch the exe (must show the real window)
         shell: pwsh
