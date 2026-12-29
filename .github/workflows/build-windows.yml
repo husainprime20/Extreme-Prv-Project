@@ -62,45 +62,50 @@ jobs:
         run: |
           # A windowed PyInstaller exe that crashes at import shows a
           # fatal-error dialog and STAYS alive, so "process alive" is not
-          # enough - require an actual ExtremeAppPlayer window. On failure
-          # we dump every top-level window title so the log says WHY
-          # (fatal-error dialog vs slow cold start vs wrong title).
+          # enough - require an actual ExtremeAppPlayer window.
+          # PyInstaller 6 onedir = parent bootloader + child app process;
+          # the window belongs to the CHILD, so check every process with
+          # our name, not just the one Start-Process returned.
           $env:EXTREMEAPLAYER_HOME = "$env:RUNNER_TEMP\ExtremeSmoke"
           $proc = Start-Process "dist\ExtremeAppPlayer\ExtremeAppPlayer.exe" -PassThru
           $deadline = (Get-Date).AddSeconds(180)
           $found = $false
           while ((Get-Date) -lt $deadline) {
             Start-Sleep -Seconds 3
-            $proc.Refresh()
-            if ($proc.HasExited) { break }
-            if ($proc.MainWindowTitle -eq "ExtremeAppPlayer") { $found = $true; break }
+            $apps = @(Get-Process -Name "ExtremeAppPlayer" -ErrorAction SilentlyContinue)
+            if ($apps.Count -eq 0) { break }
+            if ($apps | Where-Object { $_.MainWindowTitle -eq "ExtremeAppPlayer" }) {
+              $found = $true; break
+            }
           }
-          $proc.Refresh()
-          Write-Host "HasExited=$($proc.HasExited) MainWindowTitle='$($proc.MainWindowTitle)'"
+          $apps = @(Get-Process -Name "ExtremeAppPlayer" -ErrorAction SilentlyContinue)
+          $apps | ForEach-Object { Write-Host "PROC pid=$($_.Id) title='$($_.MainWindowTitle)' exited=$($_.HasExited)" }
           if (-not $found) {
+            # Dump every top-level window of our processes: a PyInstaller
+            # fatal-error dialog here means a startup crash - its title
+            # plus the step above tells us alive-but-no-window vs crashed.
             Add-Type @"
           using System; using System.Text; using System.Runtime.InteropServices;
-          public class WinEnum { public delegate bool CB(IntPtr h, IntPtr l);
+          public class WinEnum2 { public delegate bool CB(IntPtr h, IntPtr l);
             [DllImport("user32.dll")] public static extern bool EnumWindows(CB cb, IntPtr l);
             [DllImport("user32.dll")] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
             [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid); }
           "@
-            $targetPid = $proc.Id
-            [WinEnum]::EnumWindows({
+            $ourPids = @($apps | ForEach-Object { $_.Id })
+            [WinEnum2]::EnumWindows({
               param($h, $l)
-              $wpid = 0; [void][WinEnum]::GetWindowThreadProcessId($h, [ref]$wpid)
-              if ($wpid -eq $targetPid) {
+              $wpid = 0; [void][WinEnum2]::GetWindowThreadProcessId($h, [ref]$wpid)
+              if ($ourPids -contains $wpid) {
                 $sb = New-Object System.Text.StringBuilder 512
-                [void][WinEnum]::GetWindowText($h, $sb, 512)
+                [void][WinEnum2]::GetWindowText($h, $sb, 512)
                 Write-Host "WINDOW pid=$wpid title='$($sb.ToString())'"
               }
               return $true
             }, [IntPtr]::Zero) | Out-Null
-            Get-ChildItem dist\ExtremeAppPlayer | Select-Object -First 5
-            if (-not $proc.HasExited) { Stop-Process -Id $proc.Id -Force }
+            $apps | Stop-Process -Force -ErrorAction SilentlyContinue
             throw "ExtremeAppPlayer window never appeared (startup crash?)"
           }
-          Stop-Process -Id $proc.Id -Force
+          $apps | Stop-Process -Force -ErrorAction SilentlyContinue
           Write-Host "Smoke launch OK: main window appeared"
 
       - name: Set up MSVC environment
