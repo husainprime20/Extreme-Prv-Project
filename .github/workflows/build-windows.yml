@@ -156,23 +156,37 @@ jobs:
           $apps | Stop-Process -Force -ErrorAction SilentlyContinue
           Write-Host "Smoke launch OK: main window appeared"
 
-      - name: Set up MSVC environment
-        uses: ilammy/msvc-dev-cmd@v1
-        with:
-          arch: amd64
-
       - name: Compile ExtremeHypervisor checker (user-mode tool)
         shell: pwsh
         run: |
-          Get-Command cl -ErrorAction SilentlyContinue | Select-Object -First 1 Source
-          cl /EHsc driver\user-mode\extreme-hv-check.cpp /Fe:extreme-hv-check.exe 2>&1 | Tee-Object -FilePath cl-out.txt
-          if ($LASTEXITCODE -ne 0) {
-            $tail = (Get-Content cl-out.txt -Tail 25) -join "`n"
-            $esc = $tail.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
-            Write-Host "::error title=cl compile failed::$esc"
-            throw "checker compile failed"
+          # Self-contained MSVC setup: find VS via vswhere and import the
+          # vcvars64 environment into this pwsh session (do not rely on a
+          # separate setup action's env propagation across steps).
+          try {
+            $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+            if (-not (Test-Path $vswhere)) { throw "vswhere.exe not found at $vswhere" }
+            $vsPath = (& $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath | Select-Object -First 1)
+            if (-not $vsPath) { throw "no Visual Studio with VC x64 tools found" }
+            Write-Host "VS at: $vsPath"
+            $vcvars = Join-Path $vsPath "VC\Auxiliary\Build\vcvars64.bat"
+            cmd /c "`"$vcvars`" >nul 2>&1 && set" | ForEach-Object {
+              if ($_ -match '^([^=]+)=(.*)$') { Set-Item -Path "env:$($matches[1])" -Value $matches[2] }
+            }
+            $clCmd = Get-Command cl -ErrorAction SilentlyContinue
+            if (-not $clCmd) { throw "cl.exe still not on PATH after vcvars64" }
+            Write-Host "cl: $($clCmd.Source)"
+            cl /EHsc driver\user-mode\extreme-hv-check.cpp /Fe:extreme-hv-check.exe 2>&1 | Tee-Object -FilePath cl-out.txt
+            if ($LASTEXITCODE -ne 0) { throw "cl exited $LASTEXITCODE" }
+          } catch {
+            $detail = $_.Exception.Message
+            if (Test-Path cl-out.txt) {
+              $detail += "`n" + ((Get-Content cl-out.txt -Tail 25) -join "`n")
+            }
+            $esc = $detail.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+            Write-Host "::error title=checker compile failed::$esc"
+            throw "checker compile failed: $detail"
           }
-          .\extreme-hv-check.exe; echo "checker exit=$LASTEXITCODE (2 = driver not installed, expected on CI)"
+          .\extreme-hv-check.exe; Write-Host "checker exit=$LASTEXITCODE (2 = driver not installed, expected on CI)"
 
       - name: Upload checker artifact
         uses: actions/upload-artifact@v4
