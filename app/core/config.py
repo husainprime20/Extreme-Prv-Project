@@ -26,6 +26,8 @@ class AppConfig:
     gpu_mode: str = "host"                 # host | angle_indirect | auto | swiftshader_indirect
     fps_target: int = 90                   # guest display refresh target
     accel: str = "auto"                    # auto | on
+    engine_mode: str = "whpx"              # whpx (Hyper-V accel) | tcg (no hypervisor)
+    custom_image_dir: str = ""             # optional: our own AOSP image folder
     netfast: bool = True                   # -netfast (no simulated latency/slowdown)
     fast_boot: bool = True                 # snapshot boot when available
     # Keymapping
@@ -69,6 +71,7 @@ class AppConfig:
         self.fps_target = p.fps_target
         self.accel = p.accel
         self.netfast = p.netfast
+        self.engine_mode = "tcg" if name == "lowpc" else "whpx"
 
     # -- persistence --------------------------------------------------------
     def to_dict(self) -> dict:

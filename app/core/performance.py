@@ -45,6 +45,18 @@ GPU_MODES: dict[str, str] = {
 
 FPS_OPTIONS = (60, 90, 120, 144, 240)
 
+ENGINE_MODES: dict[str, str] = {
+    "whpx": "WHPX / Hyper-V hardware acceleration (fastest)",
+    "tcg": "No hypervisor - software CPU (TCG, slowest, low PCs)",
+}
+
+
+def launch_accel_for(engine_mode: str, accel_pref: str) -> str:
+    # TCG never touches a hypervisor; WHPX follows the user's preference.
+    if engine_mode == "tcg":
+        return "off"
+    return accel_pref if accel_pref in ("auto", "on", "off") else "auto"
+
 
 def resolution_by_name(key: str) -> Resolution:
     return RESOLUTIONS.get(key, RESOLUTIONS["1080p"])
@@ -91,6 +103,15 @@ PRESETS: dict[str, PerformancePreset] = {
         label="Low (weak PCs)",
         description="720p, software-friendly settings. For 4-8 GB RAM machines.",
         resolution="720p", dpi=320, gpu_mode="angle_indirect", fps_target=60,
+    ),
+    "lowpc": PerformancePreset(
+        name="lowpc",
+        label="Low PC - NO hypervisor (software)",
+        description="Runs Android with NO Hyper-V/virtualization at all "
+                    "(pure software CPU). Works on PCs where Hyper-V/VBS kills "
+                    "other emulators, but expect roughly 15-40 FPS in light games. "
+                    "For shooters on weak PCs, WHPX with Memory Integrity OFF is faster.",
+        resolution="720p", dpi=320, gpu_mode="angle_indirect", fps_target=60, accel="off",
     ),
     "balanced": PerformancePreset(
         name="balanced",

@@ -47,7 +47,31 @@ greet the stock Android home screen). **v1.1 hides it, MSI-style:**
   hide-stock-apps, boot-into-game, window fit/size, accent color theme,
   plus the performance presets and per-game controls themselves.
 
-## Features (v1.0)
+### No Hyper-V / low PCs / our own Android (v1.2)
+
+Your call: **no Hyper-V overhead, works on low PCs, everything ours.**
+The honest ladder (same physics for MSI/BlueStacks — they also sit on a
+hypervisor, WHPX *is* Hyper-V's API):
+
+| Mode | Hypervisor | Reality |
+| --- | --- | --- |
+| WHPX + **Memory Integrity OFF** | Hyper-V platform only | Fastest. HVCI/VBS is the tax people feel as "Hyper-V made my emulator slow" — the Setup page now checks it and tells you how to reclaim that 5–30% (reboot, security tradeoff noted) |
+| WHPX + Memory Integrity ON | Hyper-V + VBS | Slower in *every* emulator (Extreme, MSI, BlueStacks) |
+| **Low PC — NO hypervisor (TCG)** preset | **None** | Pure software CPU: boots anywhere, no VT/Hyper-V needed, ~15–40 FPS in light games. The only true no-hypervisor option without writing a kernel driver |
+| **Our own AOSP image** | WHPX or TCG | Debloated Android built by you (`android-custom/`), imported in Performance & Customize. Recompiling AOSP needs a big Linux PC (32 GB RAM / 250 GB / hours) — this repo's cloud workspace (2 CPU / 4 GB / 19 GB) physically cannot; the script + import path are ready for a real machine |
+
+A custom Windows hypervisor driver (MSI/BlueStacks-style, months of
+kernel work + WHQL signing) can't be honestly produced in a web session,
+so we don't fake it: WHPX-with-HVCI-off is the speed answer, TCG is the
+zero-hypervisor answer, custom AOSP is the "everything ours" answer.
+
+**Your keymapping file works here now:** Keymapping page →
+**Import .cfg** reads BlueStacks/MSI exports (tested against a real
+ParserVersion-17 file): Pan shooting mode (Ctrl toggle / P suspend),
+sensitivity + separate Y-ratio, WASD Dpad, and every tap button with
+its label — duplicates/scripts/gamepad alternates are reported, not hidden.
+
+## Features (v1.2)
 
 - 🚀 **Performance presets** — Low / Balanced / Performance / Extreme with
   auto RAM + CPU sizing for your PC, host-GPU rendering, `-netfast`

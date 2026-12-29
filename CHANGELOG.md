@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.2.0 — no-hypervisor mode, low-PC preset, your own Android, .cfg import
+
+- **Import your BlueStacks/MSI keymapping (.cfg)**: Keymapping page →
+  Import .cfg. Parses Pan shooting mode (toggle Ctrl / suspend P,
+  sensitivity + Y-ratio), DPad stick and all tap buttons with labels;
+  duplicates/scripts/gamepad alternates reported honestly.
+- **Engine selector**: WHPX (fast) or **TCG — no hypervisor at all**
+  (software CPU, for low/conflicting PCs, honestly slower).
+- **Low PC preset**: 720p, ANGLE, TCG, 60 Hz — boots where Hyper-V/VBS
+  breaks other emulators.
+- **VBS/HVCI check** on the Setup page: detects Memory Integrity taxing
+  Hyper-V emulators and explains the OFF switch (+ reboot, tradeoff).
+- **Our own Android image**: `android-custom/build-extreme-image.sh`
+  builds a debloated AOSP x86_64 emulator image on a real Linux PC;
+  Performance & Customize imports the folder and boots *that* image
+  instead of Google's stock one (validated, dedicated AVD).
+- Regression guard test against UI identifier corruption (cast_boot).
+
+
 ## 1.1.0 — from VM frontend to gaming emulator shell
 
 Answering "this looks like a VM manager with stock Android" - v1.1 makes

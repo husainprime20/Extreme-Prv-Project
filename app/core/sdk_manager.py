@@ -351,6 +351,7 @@ def ensure_sdk_packages(
     on_progress: ProgressCb | None = None,
     on_log: LogCb | None = None,
     cancelled: Callable[[], bool] | None = None,
+    skip_image: bool = False,
 ) -> str:
     """Install emulator + platform-tools + a Play Store image. Returns the
     installed system-image package path."""
@@ -363,6 +364,13 @@ def ensure_sdk_packages(
         _check_cancel(cancelled)
         if not _install_package(paths, java_home, package, on_progress, on_log, cancelled):
             raise RuntimeError(f"sdkmanager failed while installing {package}")
+
+    if skip_image:
+        # Our own AOSP image: emulator + platform-tools are all we need
+        # from Google. The image itself comes from the user's build.
+        if on_progress:
+            on_progress("Using your custom Extreme Android image...", 0.6)
+        return ""
 
     installed = paths.installed_system_image()
     if installed:
@@ -395,6 +403,7 @@ def run_first_install(
     on_progress: ProgressCb | None = None,
     on_log: LogCb | None = None,
     cancelled: Callable[[], bool] | None = None,
+    custom_image_dir: str = "",
 ) -> str:
     """Download everything and create the AVD. Returns the image package."""
     paths.ensure()
@@ -420,13 +429,30 @@ def run_first_install(
     ensure_cmdline_tools(paths, step("Android tools", 0.16, 0.30), cancelled)
 
     _check_cancel(cancelled)
+    custom_dir = None
+    if custom_image_dir:
+        from .custom_image import validate_custom_image
+
+        ok, problems, custom_dir = validate_custom_image(custom_image_dir)
+        if not ok:
+            raise RuntimeError("; ".join(problems))
+        for problem in problems:
+            log(f"Custom image warning: {problem}")
+
     image = ensure_sdk_packages(paths, java_home, step("Android SDK + image", 0.30, 0.90),
-                                log, cancelled)
+                                log, cancelled, skip_image=custom_dir is not None)
 
     _check_cancel(cancelled)
     if on_progress:
         on_progress("Creating your ExtremeAppPlayer device...", 0.93)
-    avd_manager.create_avd(paths, avd_name, image, java_home, on_log=log)
+    if custom_dir is not None:
+        from .custom_image import create_custom_avd
+
+        create_custom_avd(paths, custom_dir, avd_name)
+        image = f"custom:{custom_dir}"
+        log(f"Custom Android image registered: {custom_dir}")
+    else:
+        avd_manager.create_avd(paths, avd_name, image, java_home, on_log=log)
 
     if on_progress:
         on_progress("Android ready. Welcome to ExtremeAppPlayer!", 1.0)

@@ -191,6 +191,7 @@ class EngineState:
     delta_x: float = 0.0     # accumulated raw mouse counts since last tick
     delta_y: float = 0.0
     toggled: set[str] = field(default_factory=set)  # control ids toggled ON
+    shooting_mode: bool = False  # BlueStacks Pan toggle (aim_mode="toggle")
 
 
 class KeymapEngine:
@@ -242,6 +243,7 @@ class KeymapEngine:
         if not key_norm:
             return False
         with self._lock:
+            rising = pressed and key_norm not in self.state.pressed_keys
             if pressed:
                 self.state.pressed_keys.add(key_norm)
             else:
@@ -249,6 +251,18 @@ class KeymapEngine:
             # Toggle buttons flip on the rising edge.
             if pressed:
                 self._flip_toggles(key_norm)
+            # BlueStacks Pan model: one key toggles shooting mode on/off,
+            # another suspends it (free cursor) - from the .cfg import.
+            if rising:
+                toggle_key = normalize_key(
+                    str(self.profile.settings.get("shoot_toggle_key") or ""))
+                suspend_key = normalize_key(
+                    str(self.profile.settings.get("suspend_key") or ""))
+                if toggle_key and key_norm == toggle_key \
+                        and self.aim_mode == "toggle":
+                    self.state.shooting_mode = not self.state.shooting_mode
+                elif suspend_key and key_norm == suspend_key:
+                    self.state.shooting_mode = False
         return self.enabled
 
     def on_mouse_button(self, button: str, pressed: bool) -> bool:
@@ -294,6 +308,10 @@ class KeymapEngine:
             return True
         if mode == "drag":
             return "MOUSE_RIGHT" in self.state.pressed_mouse
+        if mode == "toggle":
+            # BlueStacks Pan: shooting mode stays captured until toggled
+            # off or suspended - mouse always steers, LMB still fires.
+            return self.state.shooting_mode
         # shoot: steering while firing (LMB) or scoping (RMB)
         return bool(self.state.pressed_mouse & {"MOUSE_LEFT", "MOUSE_RIGHT"})
 
@@ -371,8 +389,12 @@ class KeymapEngine:
         # Mouse right (dx>0) = look right. Mouse up (dy<0) = look up =
         # smaller device y, which is exactly dy's sign. Invert flips it.
         sign_y = -1.0 if self.profile.settings.get("invert_y") else 1.0
+        try:
+            y_ratio = float(self.profile.settings.get("sensitivity_y_ratio", 1.0))
+        except (TypeError, ValueError):
+            y_ratio = 1.0
         move_x = dx * self.sensitivity
-        move_y = dy * self.sensitivity * sign_y
+        move_y = dy * self.sensitivity * y_ratio * sign_y
         if move_x == 0 and move_y == 0:
             return
         x, y = self._camera_xy

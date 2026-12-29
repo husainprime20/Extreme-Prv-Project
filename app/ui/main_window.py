@@ -30,7 +30,7 @@ from PySide6.QtWidgets import (
 )
 
 from app import __version__
-from app.core import avd_manager, performance, sdk_manager, system_check
+from app.core import avd_manager, custom_image, performance, sdk_manager, system_check
 from app.core.adb import AdbClient, PersistentShell
 from app.core.config import AppConfig
 from app.core.emulator_runner import EmulatorRunner
@@ -98,7 +98,7 @@ class MainWindow(QWidget):
         self._refresh_checks()
         self._log("ExtremeAppPlayer ready. "
                   + ("Android is installed - press Start Android."
-                     if paths.android_ready() else
+                     if self._android_ready() else
                      "First run: go to Setup and download Android (one time)."))
 
         self._tick_timer = QTimer(self)
@@ -367,8 +367,13 @@ class MainWindow(QWidget):
         row("Display refresh target", self.perf_fps)
 
         self.perf_accel = QComboBox()
-        self.perf_accel.addItems(["auto", "on"])
+        self.perf_accel.addItems(["auto", "on", "off"])
         row("Hardware acceleration (-accel)", self.perf_accel)
+
+        self.perf_engine = QComboBox()
+        for key, label in performance.ENGINE_MODES.items():
+            self.perf_engine.addItem(label, key)
+        row("CPU engine", self.perf_engine)
 
         self.perf_netfast = QCheckBox("Fastest networking (-netfast: no fake latency)")
         self.perf_fastboot = QCheckBox("Fast boot (snapshot): start in seconds after first boot")
@@ -420,6 +425,21 @@ class MainWindow(QWidget):
         color_row.addWidget(self.accent_preview)
         color_row.addStretch(1)
         cust_lay.addLayout(color_row)
+
+        img_row = QHBoxLayout()
+        img_row.addWidget(QLabel("Our own Android image:"))
+        self.btn_custom_image = QPushButton("Pick folder...")
+        self.btn_custom_image.clicked.connect(self._pick_custom_image)
+        self.btn_clear_image = QPushButton("Use stock image")
+        self.btn_clear_image.clicked.connect(self._clear_custom_image)
+        img_row.addWidget(self.btn_custom_image)
+        img_row.addWidget(self.btn_clear_image)
+        img_row.addStretch(1)
+        cust_lay.addLayout(img_row)
+        self.custom_image_label = QLabel("Stock Google image (default)")
+        self.custom_image_label.setObjectName("muted")
+        self.custom_image_label.setWordWrap(True)
+        cust_lay.addWidget(self.custom_image_label)
         lay.addWidget(cust)
 
         btn_row = QHBoxLayout()
@@ -577,6 +597,55 @@ class MainWindow(QWidget):
     # ----------------------------------------------------------------------
     # Status / checks
     # ----------------------------------------------------------------------
+    def _android_ready(self) -> bool:
+        return custom_image.device_ready(self.paths, self.config.custom_image_dir)
+
+    def _refresh_custom_image_label(self) -> None:
+        if not hasattr(self, "custom_image_label"):
+            return
+        chosen = self.config.custom_image_dir
+        if not chosen:
+            self.custom_image_label.setText("Stock Google image (default)")
+            return
+        ok, problems, resolved = custom_image.validate_custom_image(chosen)
+        if ok:
+            self.custom_image_label.setText(
+                f"Custom Extreme image: {resolved}"
+                + (f"  (warnings: {'; '.join(problems)})" if problems else ""))
+        else:
+            self.custom_image_label.setText(
+                "Custom image INVALID: " + "; ".join(problems))
+
+    def _pick_custom_image(self) -> None:
+        folder = QFileDialog.getExistingDirectory(
+            self, "Pick your compiled Android image folder "
+                  "(contains system.img - see android-custom/README.md)",
+            str(Path.home()))
+        if not folder:
+            return
+        ok, problems, resolved = custom_image.validate_custom_image(folder)
+        if not ok:
+            QMessageBox.critical(self, "Not an Android image folder",
+                                 "\n".join(problems))
+            return
+        self.config.custom_image_dir = str(resolved)
+        self._save_config()
+        self._refresh_custom_image_label()
+        self._refresh_status()
+        self._log(f"Custom Extreme Android image selected: {resolved}. "
+                  "Re-run Download & install Android (Setup page) to register it, "
+                  "or reboot the emulator if it was already registered.")
+        if problems:
+            QMessageBox.warning(self, "Image warnings", "\n".join(problems))
+
+    def _clear_custom_image(self) -> None:
+        self.config.custom_image_dir = ""
+        self._save_config()
+        self._refresh_custom_image_label()
+        self._refresh_status()
+        self._log("Back to the stock Google image. Re-run the Android download "
+                  "on the Setup page if the stock image is not installed yet.")
+
     def _refresh_status(self) -> None:
         if self._booting:
             self.pill.setText("● Starting Android...")
@@ -593,7 +662,7 @@ class MainWindow(QWidget):
             )
             self.btn_start.setText("■  Stop Android")
             self.btn_start.setEnabled(True)
-        elif self.paths.android_ready():
+        elif self._android_ready():
             self.pill.setText("● Android ready")
             self.pill.setStyleSheet("color:#3ec6ff;")
             self.status_text.setText(
@@ -639,11 +708,13 @@ class MainWindow(QWidget):
             def on_progress(msg, frac):
                 progress(msg, frac)
 
+            self._read_perf_widgets()
             image = sdk_manager.run_first_install(
                 paths, avd_name,
                 on_progress=on_progress,
                 on_log=lambda line: log(line),
                 cancelled=cancelled,
+                custom_image_dir=self.config.custom_image_dir,
             )
             return image
 
@@ -778,6 +849,11 @@ class MainWindow(QWidget):
         self.perf_netfast.setChecked(cfg.netfast)
         self.perf_fastboot.setChecked(cfg.fast_boot)
         self.perf_keymap.setChecked(cfg.keymapping_enabled)
+        self.accent_preview.setStyleSheet(f"color: {cfg.accent_color}; font-size: 20px;")
+        eidx = self.perf_engine.findData(cfg.engine_mode)
+        if eidx >= 0:
+            self.perf_engine.setCurrentIndex(eidx)
+        self._refresh_custom_image_label()
 
     def _sync_preset_widgets(self) -> None:
         preset = performance.get_preset(self.perf_preset.currentData() or "balanced")
@@ -792,8 +868,13 @@ class MainWindow(QWidget):
         fidx = self.perf_fps.findData(preset.fps_target)
         if fidx >= 0:
             self.perf_fps.setCurrentIndex(fidx)
-        self.perf_accel.setCurrentText(preset.accel)
+        if preset.accel in ("auto", "on", "off"):
+            self.perf_accel.setCurrentText(preset.accel)
         self.perf_netfast.setChecked(preset.netfast)
+        engine = "tcg" if preset.name == "lowpc" else "whpx"
+        eidx = self.perf_engine.findData(engine)
+        if eidx >= 0:
+            self.perf_engine.setCurrentIndex(eidx)
 
     def _on_preset_chosen(self, _idx: int) -> None:
         self._sync_preset_widgets()
@@ -829,6 +910,7 @@ class MainWindow(QWidget):
         cfg.gpu_mode = str(self.perf_gpu.currentData() or "host")
         cfg.fps_target = int(self.perf_fps.currentData() or 90)
         cfg.accel = self.perf_accel.currentText()
+        cfg.engine_mode = str(self.perf_engine.currentData() or "whpx")
         cfg.netfast = self.perf_netfast.isChecked()
         cfg.fast_boot = self.perf_fastboot.isChecked()
         cfg.keymapping_enabled = self.perf_keymap.isChecked()
@@ -883,17 +965,23 @@ class MainWindow(QWidget):
     def _start_emulator(self) -> None:
         if self._worker is not None and self._worker.isRunning():
             return
-        if not self.paths.android_ready():
+        if not self._android_ready():
             self._go(4)
             return
         self._read_perf_widgets()
         self._save_config()
         self._apply_avd_tuning()
         ram, cores = self._effective()
+        accel = performance.launch_accel_for(self.config.engine_mode,
+                                             self.config.accel)
+        if self.config.engine_mode == "tcg":
+            self._log("No-hypervisor mode (TCG software CPU): Android will boot "
+                      "without Hyper-V, but expect much lower FPS. "
+                      "WHPX with Memory Integrity OFF is faster if your PC allows it.")
         cmd = self.runner.build_command(
             "ExtremeAppPlayer", ram_mb=ram, cores=cores,
-            gpu_mode=self.config.gpu_mode, accel=self.config.accel,
-            netfast=self.config.netfast, fast_boot=self.cast_boot,
+            gpu_mode=self.config.gpu_mode, accel=accel,
+            netfast=self.config.netfast, fast_boot=self.config.fast_boot,
         )
         adb = self.adb
         runner = self.runner

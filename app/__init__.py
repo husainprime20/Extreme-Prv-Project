@@ -5,7 +5,7 @@ rendering) with a BlueStacks-style keymapping layer on top.
 """
 
 APP_NAME = "ExtremeAppPlayer"
-__version__ = "1.1.0"
+__version__ = "1.2.0"
 VERSION = __version__
 
 # AVD / device defaults

@@ -11,6 +11,7 @@ from PySide6.QtCore import QPointF, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPen
 from PySide6.QtWidgets import (
     QComboBox,
+    QFileDialog,
     QHBoxLayout,
     QInputDialog,
     QLabel,
@@ -262,8 +263,11 @@ class KeymapPage(QWidget):
         self.btn_new.clicked.connect(self._new_profile)
         self.btn_rename = QPushButton("Rename")
         self.btn_rename.clicked.connect(self._rename_profile)
+        self.btn_import = QPushButton("Import .cfg")
+        self.btn_import.clicked.connect(self._import_cfg)
         row.addWidget(self.btn_new)
         row.addWidget(self.btn_rename)
+        row.addWidget(self.btn_import)
         pv.addLayout(row)
 
         self.package_edit = QComboBox()
@@ -324,6 +328,7 @@ class KeymapPage(QWidget):
             "shoot (hold Fire / Scope to aim)",
             "drag (hold right mouse to look)",
             "always (mouse always looks)",
+            "toggle (BlueStacks shooting: Ctrl on/off, P suspend)",
         ])
         self.aim_combo.currentTextChanged.connect(self._on_aim_mode_changed)
         pv.addWidget(self.aim_combo)
@@ -368,7 +373,7 @@ class KeymapPage(QWidget):
         self.canvas.set_profile(profile)
         self.package_edit.setCurrentText(profile.package or "")
         mode = str(profile.settings.get("aim_mode", "shoot"))
-        aim_idx = {"shoot": 0, "drag": 1, "always": 2}.get(mode, 0)
+        aim_idx = {"shoot": 0, "drag": 1, "always": 2, "toggle": 3}.get(mode, 0)
         self.aim_combo.setCurrentIndex(aim_idx)
         sens = float(profile.settings.get("mouse_sensitivity", 6.0))
         self.sens_slider.setValue(int(sens * 10))
@@ -520,8 +525,44 @@ class KeymapPage(QWidget):
     def _on_aim_mode_changed(self, text: str) -> None:
         if self._current is None:
             return
-        mode = "shoot" if text.startswith("shoot") else ("drag" if text.startswith("drag") else "always")
+        if text.startswith("toggle"):
+            mode = "toggle"
+        elif text.startswith("drag"):
+            mode = "drag"
+        elif text.startswith("always"):
+            mode = "always"
+        else:
+            mode = "shoot"
         self._current.settings["aim_mode"] = mode
+
+    def _import_cfg(self) -> None:
+        """Import a BlueStacks/MSI .cfg keymapping file (like nov.cfg)."""
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Import keymapping (.cfg)", "",
+            "BlueStacks/MSI keymapping (*.cfg);;All files (*)")
+        if not path:
+            return
+        from app.core import bluestacks_import
+
+        try:
+            profile, report = bluestacks_import.import_cfg_file(path, self.store)
+        except Exception as exc:
+            QMessageBox.critical(self, "Import failed", str(exc))
+            return
+        self.refresh_profiles(select_name=profile.name)
+        self.profile_applied.emit(profile)
+        QMessageBox.information(
+            self, "Imported",
+            f"Imported '{report.get('scheme_name')}'\n\n"
+            f"Controls: {report['controls']} "
+            f"({report['buttons']} buttons, {report['joystick']} stick, "
+            f"{report['aim']} shooting/aim)\n"
+            f"Skipped duplicates: {report['duplicate_keys_skipped']}\n"
+            f"Scripts imported as taps: {report['scripts_as_taps']}\n"
+            f"Gamepad alternates ignored: {report['gamepad_alts_ignored']}\n\n"
+            "Aim uses BlueStacks shooting mode (Ctrl toggle, P suspend). "
+            "Drag controls onto your game buttons if your layout differs, then Save."
+        )
 
     def _new_profile(self) -> None:
         if self._current is None:

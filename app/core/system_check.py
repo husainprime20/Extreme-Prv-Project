@@ -146,6 +146,43 @@ def check_hypervisor_platform() -> CheckResult:
                        "in 'Turn Windows features on or off'.")
 
 
+def hvci_enabled_from_value(value) -> bool:
+    try:
+        return int(value) == 1
+    except (TypeError, ValueError):
+        return False
+
+
+def check_vbs() -> CheckResult:
+    """Memory Integrity (HVCI/VBS) is the #1 hidden FPS killer with Hyper-V:
+    it taxes every WHPX-backed emulator (ours, MSI, BlueStacks alike).
+    Pure value parsing lives in hvci_enabled_from_value (unit tested)."""
+    label = "Memory Integrity / VBS (Hyper-V overhead)"
+    if not is_windows():
+        return CheckResult("vbs", label, "unknown", "Not checked outside Windows")
+    enabled = None
+    try:
+        import winreg
+
+        key = winreg.OpenKey(
+            winreg.HKEY_LOCAL_MACHINE,
+            r"SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity",
+        )
+        enabled = winreg.QueryValueEx(key, "Enabled")[0]
+    except Exception:
+        enabled = None
+    if enabled is None:
+        return CheckResult("vbs", label, "warn", "Could not verify HVCI registry state")
+    if hvci_enabled_from_value(enabled):
+        return CheckResult(
+            "vbs", label, "warn", "ON - Hyper-V emulators lose ~5-30% FPS",
+            "For max FPS: Windows Security > Device security > Core isolation "
+            "details > Memory integrity -> OFF, then reboot. Tradeoff: HVCI "
+            "protects the kernel against malicious drivers/binaries. "
+            "This affects MSI/BlueStacks exactly the same way.")
+    return CheckResult("vbs", label, "ok", "Off - WHPX runs at full speed")
+
+
 def check_ram() -> CheckResult:
     mb = total_ram_mb()
     if mb == 0:
@@ -224,6 +261,7 @@ def run_all_checks(data_root: Path) -> list[CheckResult]:
         check_windows_version(),
         check_virtualization(),
         check_hypervisor_platform(),
+        check_vbs(),
         check_ram(),
         check_disk(data_root),
         check_gpu(),
