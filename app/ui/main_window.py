@@ -469,7 +469,7 @@ class MainWindow(QWidget):
         btn_row.addWidget(self.btn_perf_reco)
         btn_row.addStretch(1)
         btn_row.addWidget(self.btn_perf_save)
-        lay.addWidget(btn_row)
+        lay.addLayout(btn_row)
         lay.addStretch(1)
         return page
 
