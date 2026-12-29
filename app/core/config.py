@@ -36,6 +36,14 @@ class AppConfig:
     # Misc
     first_run_done: bool = False
     last_package: str = ""
+    # Gaming-shell customization (see app/core/gaming_profile.py)
+    extreme_home_enabled: bool = True     # Extreme Game Center home screen in Android
+    hide_stock_apps: bool = True          # hide Gmail/Maps/YouTube etc in the guest
+    boot_into_last_game: bool = True      # launch last played game right after boot
+    auto_focus_game: bool = True          # bring the game window to front on play
+    minimize_on_play: bool = False        # minimize launcher to tray while playing
+    window_fit: str = "fit"               # fit | default | 60..100 (percent)
+    accent_color: str = "#ff9100"         # UI accent (Customize page)
 
     # -- derived ----------------------------------------------------------
     def resolution_spec(self) -> Resolution:

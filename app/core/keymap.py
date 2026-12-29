@@ -302,6 +302,28 @@ class KeymapStore:
 
         return default_profile()
 
+    def ensure_profile_for_package(self, package: str) -> KeymapProfile:
+        """Return the dedicated profile for a package, creating one from
+        the Default template the first time a game is launched.
+
+        Real emulators (MSI/BlueStacks) do this automatically: every game
+        gets its own customizable keymapping profile instead of sharing
+        one generic layout forever.
+        """
+        import copy
+
+        existing = self.get_for_package(package) if package else None
+        if package and existing is not None and existing.package == package:
+            return existing
+        from .presets import default_profile
+
+        profile = copy.deepcopy(default_profile())
+        profile.package = package or ""
+        short = package.rsplit(".", 1)[-1] if package else "default"
+        profile.name = f"{short} ({package})" if package else "Default"
+        self.save(profile)
+        return profile
+
     def seed_presets(self) -> None:
         """Write built-in presets the first time (never overwrite user edits)."""
         from .presets import all_presets

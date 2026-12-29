@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Callable
 
 from . import avd_manager
+from ._proc import wrap_cmd
 from .paths import AppPaths, is_windows
 
 CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -254,7 +255,7 @@ def _run_streaming(
     cancelled: Callable[[], bool] | None = None,
 ) -> int:
     proc = subprocess.Popen(
-        cmd, stdin=subprocess.PIPE if stdin_text is not None else None,
+        wrap_cmd(cmd), stdin=subprocess.PIPE if stdin_text is not None else None,
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
         env=env, creationflags=CREATE_NO_WINDOW, bufsize=1,
     )
@@ -314,6 +315,34 @@ def _install_package(
     rc = _run_streaming(cmd, _sdk_env(paths, java_home), on_progress, on_log,
                         f"Installing {package}", cancelled=cancelled)
     return rc == 0
+
+
+BUILD_TOOLS_PACKAGES = ("platforms;android-35", "build-tools;35.0.0")
+
+
+def ensure_build_tools(
+    paths: AppPaths,
+    java_home: str,
+    on_progress: ProgressCb | None = None,
+    on_log: LogCb | None = None,
+    cancelled: Callable[[], bool] | None = None,
+) -> bool:
+    """Install the platform + build-tools needed to compile the Extreme
+    Game Center home app on this PC. Non-fatal: returns False on failure
+    (the home screen is optional; playing games is not)."""
+    from .home_launcher import android_jar, latest_build_tools
+
+    if latest_build_tools(paths.sdk_root) is not None and android_jar(paths.sdk_root) is not None:
+        return True
+    for package in BUILD_TOOLS_PACKAGES:
+        _check_cancel(cancelled)
+        ok = _install_package(paths, java_home, package, on_progress, on_log, cancelled)
+        if not ok:
+            if on_log:
+                on_log(f"Optional package {package} could not be installed; "
+                       "Extreme home screen will be skipped.")
+            return False
+    return latest_build_tools(paths.sdk_root) is not None
 
 
 def ensure_sdk_packages(

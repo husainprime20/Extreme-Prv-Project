@@ -10,6 +10,7 @@ from pathlib import Path
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QCheckBox,
+    QColorDialog,
     QComboBox,
     QFileDialog,
     QHBoxLayout,
@@ -17,11 +18,13 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QListWidget,
     QListWidgetItem,
+    QMenu,
     QMessageBox,
     QProgressBar,
     QPushButton,
     QSpinBox,
     QStackedWidget,
+    QSystemTrayIcon,
     QVBoxLayout,
     QWidget,
 )
@@ -38,7 +41,7 @@ from app.core.paths import AppPaths, is_windows
 from app.ui.keymap_editor import KeymapPage, qt_key_to_name
 from app.ui.workers import CallableWorker, FpsPoller
 
-from .theme import STYLESHEET
+from .theme import STYLESHEET, stylesheet_for
 
 SCREENSHOT_FALLBACK = (1080, 1920)
 
@@ -89,6 +92,8 @@ class MainWindow(QWidget):
 
         self._build_ui()
         self._load_perf_widgets()
+        self.setStyleSheet(stylesheet_for(self.config.accent_color))
+        self._setup_tray()
         self._refresh_status()
         self._refresh_checks()
         self._log("ExtremeAppPlayer ready. "
@@ -129,8 +134,8 @@ class MainWindow(QWidget):
         self._nav_buttons: list[QPushButton] = []
         self.stack = QStackedWidget()
         pages = [
-            ("🏠  Dashboard", self._build_dashboard()),
-            ("🚀  Performance", self._build_performance()),
+            ("🎮  Game Center", self._build_dashboard()),
+            ("⚙️  Performance & Customize", self._build_performance()),
             ("🎮  Keymapping", self._build_keymapping()),
             ("📦  Games & APKs", self._build_games()),
             ("🛠  Setup & System", self._build_setup()),
@@ -196,6 +201,33 @@ class MainWindow(QWidget):
         hrow.addWidget(self.btn_start)
         hero_lay.addLayout(hrow)
         lay.addWidget(hero)
+
+        # Quick Play: one tap from launcher to game - no stock Android
+        # home screen, no hunting through a VM manager. This is the
+        # Game Center landing surface (like MSI/BlueStacks game library).
+        qp_card, qp_lay = _card("Quick play")
+        qp_row = QHBoxLayout()
+        self._quick_games = [
+            ("🔥  Free Fire MAX", "com.dts.freefiremax"),
+            ("🪖  PUBG Mobile", "com.tencent.ig"),
+            ("🎯  COD Mobile", "com.activision.callofduty.shooter"),
+            ("↩  Continue last game", ""),
+        ]
+        for label, pkg in self._quick_games:
+            tile = QPushButton(label)
+            tile.setMinimumHeight(52)
+            tile.clicked.connect(lambda _=False, p=pkg: self._quick_play(p))
+            self._quick_tiles[pkg] = tile
+            qp_row.addWidget(tile)
+        qp_lay.addLayout(qp_row)
+        qp_note = QLabel(
+            "Start Android once, then these tiles launch games directly, "
+            "focus the game window and apply that game's keymapping profile."
+        )
+        qp_note.setObjectName("muted")
+        qp_note.setWordWrap(True)
+        qp_lay.addWidget(qp_note)
+        lay.addWidget(qp_card)
 
         stats_card, stats_lay = _card("Live performance (running game)")
         srow = QHBoxLayout()
@@ -346,6 +378,49 @@ class MainWindow(QWidget):
         grid.addWidget(self.perf_keymap)
         tl.addLayout(grid)
         lay.addWidget(tuning)
+
+        # --- Customize: make it feel like YOUR emulator, not a stock VM ---
+        cust, cust_lay = _card("Customize your emulator")
+        cust_lay.addWidget(QLabel(
+            "ExtremeAppPlayer boots into a gaming shell - no stock Android "
+            "home screen, no VM-manager chores. Tune that shell here.",
+            objectName="muted"))
+        self.cust_home = QCheckBox(
+            "Extreme Game Center home screen inside Android "
+            "(replaces the stock Android launcher)")
+        self.cust_hide_stock = QCheckBox(
+            "Hide stock Google apps in Android (Gmail, Maps, YouTube, Photos...)")
+        self.cust_boot_game = QCheckBox(
+            "Boot straight into my last game (skip the Android home screen)")
+        self.cust_autofocus = QCheckBox(
+            "Auto-focus the game window when I press Play")
+        self.cust_minimize = QCheckBox(
+            "Minimize launcher to tray while playing "
+            "(double-click the tray icon to bring it back)")
+        for w in (self.cust_home, self.cust_hide_stock, self.cust_boot_game,
+                  self.cust_autofocus, self.cust_minimize):
+            cust_lay.addWidget(w)
+
+        win_row = QHBoxLayout()
+        win_row.addWidget(QLabel("Game window size:"))
+        self.cust_window_fit = QComboBox()
+        self.cust_window_fit.addItem("Fit my screen", "fit")
+        self.cust_window_fit.addItem("Leave emulator default size", "default")
+        self.cust_window_fit.addItem("Compact (70% of screen height)", "70")
+        self.cust_window_fit.addItem("Large (90% of screen height)", "90")
+        win_row.addWidget(self.cust_window_fit, 1)
+        cust_lay.addLayout(win_row)
+
+        color_row = QHBoxLayout()
+        color_row.addWidget(QLabel("Accent color:"))
+        self.btn_accent = QPushButton("Choose color...")
+        self.btn_accent.clicked.connect(self._choose_accent)
+        self.accent_preview = QLabel("⬛")
+        color_row.addWidget(self.btn_accent)
+        color_row.addWidget(self.accent_preview)
+        color_row.addStretch(1)
+        cust_lay.addLayout(color_row)
+        lay.addWidget(cust)
 
         btn_row = QHBoxLayout()
         self.btn_perf_reco = QPushButton("Recommend for this PC")
@@ -757,6 +832,12 @@ class MainWindow(QWidget):
         cfg.netfast = self.perf_netfast.isChecked()
         cfg.fast_boot = self.perf_fastboot.isChecked()
         cfg.keymapping_enabled = self.perf_keymap.isChecked()
+        cfg.extreme_home_enabled = self.cust_home.isChecked()
+        cfg.hide_stock_apps = self.cust_hide_stock.isChecked()
+        cfg.boot_into_last_game = self.cust_boot_game.isChecked()
+        cfg.auto_focus_game = self.cust_autofocus.isChecked()
+        cfg.minimize_on_play = self.cust_minimize.isChecked()
+        cfg.window_fit = str(self.cust_window_fit.currentData() or "fit")
         self._keymap_on = cfg.keymapping_enabled
         if self._engine is not None:
             self._engine.set_enabled(self._keymap_on)
@@ -764,6 +845,7 @@ class MainWindow(QWidget):
     def _save_performance(self) -> None:
         self._read_perf_widgets()
         self._save_config()
+        self.setStyleSheet(stylesheet_for(self.config.accent_color))
         applied = self._apply_avd_tuning()
         if self.runner.running:
             self._log("Performance saved. Restart Android (Stop, then Start) to apply "
@@ -811,7 +893,7 @@ class MainWindow(QWidget):
         cmd = self.runner.build_command(
             "ExtremeAppPlayer", ram_mb=ram, cores=cores,
             gpu_mode=self.config.gpu_mode, accel=self.config.accel,
-            netfast=self.config.netfast, fast_boot=self.config.fast_boot,
+            netfast=self.config.netfast, fast_boot=self.cast_boot,
         )
         adb = self.adb
         runner = self.runner
@@ -834,6 +916,49 @@ class MainWindow(QWidget):
                 )
             progress("Applying performance tweaks...", 0.8)
             runner.apply_guest_tweaks(adb, self.config.fps_target, on_log=log)
+
+            # --- Gaming shell (v1.1): hide the stock Android underneath ---
+            progress("Setting up your gaming device...", 0.85)
+            try:
+                from app.core import gaming_profile
+
+                gaming_profile.apply_gaming_profile(
+                    adb, hide_stock=self.config.hide_stock_apps, on_log=log)
+            except Exception as exc:
+                log(f"Gaming profile skipped: {exc}")
+
+            if self.config.extreme_home_enabled:
+                try:
+                    from app.core import home_launcher, sdk_manager as _sdk
+
+                    java_home = home_launcher.java_home_for(self.paths)
+                    if java_home is None:
+                        raise RuntimeError("no JDK 17+ found")
+                    # Upgraders from v1.0 won't have build-tools yet - fetch
+                    # them now (first boot only, then it's instant).
+                    if home_launcher.latest_build_tools(self.paths.sdk_root) is None:
+                        log("Downloading tools for the Extreme Game Center home screen...")
+                        _sdk.ensure_build_tools(self.paths, java_home, on_log=log)
+                    if not home_launcher.is_installed(adb):
+                        apk = home_launcher.ensure_home_apk(
+                            self.paths, java_home, on_log=log)
+                        home_launcher.install_and_set_home(adb, apk, on_log=log)
+                    else:
+                        home_launcher.set_default_home(adb, on_log=log)
+                except Exception as exc:
+                    # Cosmetic layer only - never block playing a game.
+                    log(f"Extreme Game Center home skipped ({exc}). "
+                        "You can retry from Customize settings; your games still work.")
+
+            if self.config.boot_into_last_game and self.config.last_package:
+                progress("Launching your last game...", 0.92)
+                try:
+                    adb.launch_package(self.config.last_package)
+                    log(f"Boot straight into {self.config.last_package} "
+                        "(no stock Android home screen).")
+                except Exception as exc:
+                    log(f"Could not auto-launch last game: {exc}")
+
             size = adb.wm_size()
             touch = discover_touch_device(adb)
             log(f"Display size: {size[0]}x{size[1]}")
@@ -893,7 +1018,11 @@ class MainWindow(QWidget):
             self._fps_poller.start()
         self.lbl_fps.setText("—")
         self._refresh_status()
-        self._log("Android is up. Launch your game (Play Store or Games & APKs).")
+        self._refresh_packages()  # populate Quick Play tiles + profile packages
+        self._log("Android is up. Pick a game in Quick Play - no need to touch "
+                  "the stock Android home screen.")
+        if self.config.auto_focus_game:
+            QTimer.singleShot(800, self._focus_game_window)
 
     def _on_boot_failed(self, message: str) -> None:
         self._booting = False
@@ -1130,7 +1259,12 @@ class MainWindow(QWidget):
             item.setHidden(needle not in str(item.data(Qt.ItemDataRole.UserRole)).lower())
 
     def _launch_selected(self) -> None:
-        package = self._selected_package()
+        self._launch_package(self._selected_package())
+
+    def _launch_package(self, package: str) -> None:
+        """Play like a real emulator: launch game -> focus game window ->
+        (optionally) launcher steps aside to the tray. No stock Android
+        screens in between."""
         if not package or not self.runner.running:
             return
 
@@ -1146,10 +1280,132 @@ class MainWindow(QWidget):
 
         self.config.last_package = package
         self._save_config()
-        profile = self.store.get_for_package(package)
+        # Every game gets its OWN customizable profile (auto-created once,
+        # like MSI/BlueStacks), never a one-size-fits-all layout.
+        profile = self.store.ensure_profile_for_package(package)
+        self.keymap_page.refresh_profiles(select_name=profile.name)
         self._apply_profile(profile)
-        self.keymap_page.select_for_package(package)
-        self._log(f"Tracking FPS for {package}; profile '{profile.name}' is active.")
+        self._log(f"Tracking FPS for {package}; profile '{profile.name}' is active. "
+                  "Open Keymapping and drag controls onto this game's buttons if needed.")
+        self._refresh_quick_tiles()
+        if self.config.auto_focus_game:
+            QTimer.singleShot(900, self._focus_game_window)
+        if self.config.minimize_on_play:
+            QTimer.singleShot(1400, self._minimize_to_tray)
+
+    # -- Game Center helpers ---------------------------------------------------
+    def _quick_play(self, package_key: str) -> None:
+        if not self.runner.running:
+            self._log("Starting Android first - your game will launch right after.")
+            self._start_emulator()
+            return
+        package = package_key or self.config.last_package or ""
+        if not package:
+            self._log("No last game yet - install one from Games & APKs or the Play Store.")
+            self._go(3)
+            return
+        installed = getattr(self, "_installed_packages", set())
+        if package not in installed:
+            # Not installed yet: send the player to the right store page.
+            self._log(f"{package} is not installed yet - opening its Play Store page...")
+            try:
+                self.adb.shell(
+                    f"am start -a android.intent.action.VIEW -d market://details?id={package}",
+                    timeout=30)
+            except Exception:
+                self._open_play_store()
+            return
+        self._launch_package(package)
+
+    def _refresh_quick_tiles(self) -> None:
+        installed = getattr(self, "_installed_packages", set())
+        if not installed and self.runner.running:
+            return
+        labels_by_pkg = {pkg: label for label, pkg in getattr(self, "_quick_games", [])}
+        for _label, pkg in getattr(self, "_quick_games", []):
+            tile = self._quick_tiles.get(pkg)
+            if tile is None:
+                continue
+            base = labels_by_pkg.get(pkg, "")
+            if pkg == "":
+                tile.setText(f"{base} ({self.config.last_package.rsplit('.', 1)[-1]})"
+                             if self.config.last_package else base)
+            elif pkg in installed:
+                tile.setText(f"▶  Play {base.split('  ', 1)[-1]}")
+            elif self.runner.running:
+                tile.setText(f"⬇  Install {base.split('  ', 1)[-1]}")
+            else:
+                tile.setText(base)
+
+    def _focus_game_window(self) -> None:
+        try:
+            from app.ui.win32_window import focus_emulator_window
+
+            ok = focus_emulator_window(self.paths.emulator_exe(),
+                                       fit_mode=self.config.window_fit)
+            if ok:
+                self._log("Game window focused" +
+                          ("" if self.config.window_fit == "default"
+                           else " and fitted to your screen") + ".")
+            else:
+                self._log("Game window not found yet - click the Android window to play.")
+        except Exception as exc:
+            self._log(f"Could not focus game window: {exc}")
+
+    def _setup_tray(self) -> None:
+        if not QSystemTrayIcon.isSystemTrayAvailable():
+            return
+        icon = self.windowIcon()
+        if icon.isNull():
+            from PySide6.QtGui import QIcon
+
+            candidate = Path(__file__).resolve().parents[2] / "assets" / "extreme.ico"
+            if candidate.is_file():
+                icon = QIcon(str(candidate))
+        self._tray = QSystemTrayIcon(icon, self)
+        self._tray.setToolTip("ExtremeAppPlayer - double-click to open")
+        menu = QMenu()
+        show_action = menu.addAction("Open ExtremeAppPlayer")
+        show_action.triggered.connect(self._restore_from_tray)
+        play_action = menu.addAction("Start / Stop Android")
+        play_action.triggered.connect(self._toggle_emulator)
+        menu.addSeparator()
+        quit_action = menu.addAction("Quit ExtremeAppPlayer")
+        quit_action.triggered.connect(self.close)
+        self._tray.setContextMenu(menu)
+        self._tray.activated.connect(
+            lambda reason: self._restore_from_tray()
+            if reason == QSystemTrayIcon.ActivationReason.DoubleClick else None)
+        self._tray.show()
+
+    def _restore_from_tray(self) -> None:
+        self.showNormal()
+        self.raise_()
+        self.activateWindow()
+
+    def _minimize_to_tray(self) -> None:
+        self._log("Launcher minimized - you're playing. Double-click the "
+                  "ExtremeAppPlayer tray icon (bottom-right) to return. "
+                  f"Press {self.config.toggle_key} any time in-game to "
+                  "suspend/resume keymapping.")
+        if self._tray is not None:
+            self._tray.showMessage(
+                "Now playing", "ExtremeAppPlayer is running in the tray.",
+                QSystemTrayIcon.MessageIcon.Information, 2500)
+        self.showMinimized()
+
+    def _choose_accent(self) -> None:
+        from PySide6.QtGui import QColor
+
+        current = QColor(self.config.accent_color)
+        chosen = QColorDialog.getColor(current, self, "Choose accent color")
+        if chosen.isValid():
+            self.config.accent_color = chosen.name()
+            self.accent_preview.setStyleSheet(
+                f"color: {self.config.accent_color}; font-size: 20px;")
+            self._save_config()
+            self.setStyleSheet(stylesheet_for(self.config.accent_color))
+            self._log(f"Accent color set to {self.config.accent_color}.")
 
     def _uninstall_selected(self) -> None:
         package = self._selected_package()

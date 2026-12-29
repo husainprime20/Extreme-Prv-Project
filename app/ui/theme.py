@@ -1,5 +1,13 @@
 """Dark gaming theme for ExtremeAppPlayer (Qt stylesheet)."""
 
+
+def stylesheet_for(accent: str = "#ff9100") -> str:
+    """The theme with the user's chosen accent color applied."""
+    accent = (accent or "#ff9100").strip()
+    if not accent.startswith("#") or len(accent) != 7:
+        accent = "#ff9100"
+    return STYLESHEET.replace("#ff6a00", accent).replace("#ff9100", accent)
+
 ACCENT = "#ff6a00"
 ACCENT_2 = "#ffb03a"
 BG = "#0b0e14"

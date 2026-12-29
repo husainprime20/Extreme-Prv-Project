@@ -6,6 +6,7 @@ import subprocess
 from pathlib import Path
 
 from . import performance
+from ._proc import wrap_cmd
 from .paths import AppPaths
 
 _CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -53,7 +54,7 @@ def create_avd(
         "--force", "-n", avd_name, "-k", system_image_package, "--abi", "x86_64",
     ]
     proc = subprocess.Popen(
-        cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        wrap_cmd(cmd), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
         text=True, env=_env(paths, java_home), creationflags=_CREATE_NO_WINDOW,
     )
     assert proc.stdin is not None and proc.stdout is not None

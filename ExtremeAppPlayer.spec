@@ -15,11 +15,19 @@ import os
 ROOT = os.path.abspath(SPECPATH)  # noqa: F821 - defined by PyInstaller
 ICON = os.path.join(ROOT, "assets", "extreme.ico")
 
+# Ship the icon assets AND the Extreme Game Center home-screen sources
+# (compiled on the user's PC at first run - see app/core/home_launcher.py).
+DATAS = []
+for _dir in ("assets", "android-home"):
+    _path = os.path.join(ROOT, _dir)
+    if os.path.isdir(_path):
+        DATAS.append((_path, _dir))
+
 a = Analysis(
     [os.path.join(ROOT, "app", "main.py")],
     pathex=[ROOT],
     binaries=[],
-    datas=[(os.path.join(ROOT, "assets"), "assets")] if os.path.isdir(os.path.join(ROOT, "assets")) else [],
+    datas=DATAS,
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},

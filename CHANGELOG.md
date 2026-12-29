@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.1.0 — from VM frontend to gaming emulator shell
+
+Answering "this looks like a VM manager with stock Android" - v1.1 makes
+ExtremeAppPlayer behave like MSI/BlueStacks from the player's side:
+
+- **Extreme Game Center home screen**: custom launcher app inside Android
+  (sources in `android-home/`, compiled on your PC with javac/aapt2/d8/
+  apksigner from the downloaded SDK) replaces the stock Android home.
+  Best-effort: any failure falls back to auto-launching your game.
+- **Stock apps hidden** (Gmail/Maps/YouTube/Photos…) + gaming device
+  setup (immersive nags off, stay-awake, device name) after every boot.
+- **Boot straight into last game** option; **Quick Play** tiles on the
+  Game Center (Free Fire / PUBG / CODM / Continue) launch + focus + fit
+  the game window automatically.
+- **Tray play-mode**: minimize launcher to tray while playing, restore
+  on tray double-click; tray menu Start/Stop Android.
+- **Per-game profiles auto-created** on first launch of each game
+  (own layout per game, like MSI/BlueStacks).
+- **Customize page**: shell toggles, game-window fit/size, UI accent color.
+- Fix: SDK `.bat` tools (sdkmanager/avdmanager) now run via `cmd /c` -
+  required for them to launch at all on Windows.
+- Setup now also fetches `platforms;android-35` + `build-tools;35.0.0`
+  (non-fatal) so the home screen can be compiled locally.
+
 ## 1.0.0 — first Windows release
 
 - Windows port of the SwagPlayer concept as **ExtremeAppPlayer**, built on

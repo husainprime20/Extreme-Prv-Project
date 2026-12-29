@@ -26,6 +26,27 @@ you pick, and the game's own FPS cap (many shooters cap at 90/120). The
 Dashboard FPS number is **measured** from the game's frame timestamps —
 never a marketing number.
 
+### Is this just a VM frontend with stock Android?
+
+Underneath, every PC Android emulator is virtualization — MSI App Player
+and BlueStacks included (they use a proprietary hypervisor + Android VM;
+that closed engine can't be cloned). The difference is the layer you
+touch. Stock ExtremeAppPlayer v1.0 showed you that layer (start a "device",
+greet the stock Android home screen). **v1.1 hides it, MSI-style:**
+
+- You boot into the **Extreme Game Center** home screen *inside* Android
+  (a custom launcher app compiled on your PC at setup) — no stock Pixel
+  launcher, and stock Google apps (Gmail/Maps/YouTube/Photos…) are hidden.
+- **Boot straight into your last game** if you want — zero Android screens.
+- **Quick Play tiles** on the Game Center launch a game, auto-focus and
+  fit the game window to your screen, and (optionally) minimize the
+  launcher to the **system tray** while you play.
+- Every game gets its **own keymapping profile** (auto-created once,
+  fully draggable/bindable) — exactly the MSI/BlueStacks workflow.
+- **Customize it all** (Performance & Customize page): home screen on/off,
+  hide-stock-apps, boot-into-game, window fit/size, accent color theme,
+  plus the performance presets and per-game controls themselves.
+
 ## Features (v1.0)
 
 - 🚀 **Performance presets** — Low / Balanced / Performance / Extreme with
@@ -43,6 +64,10 @@ never a marketing number.
 - 📦 **Games & APKs** — drag-and-drop `.apk` install, app list, launch/uninstall,
   Play Store button, direct ADB access
 - 📊 **Live FPS** — FPS, frame time and long-frame % from `dumpsys gfxinfo`
+- 🏠 **Extreme Game Center** — custom in-Android home screen replacing the
+  stock launcher, stock Google apps hidden, boot-straight-into-game,
+  Quick Play tiles, tray play-mode and a Customize page (window fit,
+  accent theme, shell toggles)
 - 🛠 **Setup wizard** — system checks (virtualization, WHPX, RAM, disk, GPU)
   with fix hints, one-click Android download, admin DISM button for the
   Hypervisor Platform feature
@@ -144,11 +169,15 @@ app/
     presets.py          Free Fire / PUBG / CODM starting layouts
     input_engine.py     WASD/aim/buttons → multitouch slots state machine
     raw_input_windows.py  Raw Input sink thread (mouse deltas, pointer lock)
+    gaming_profile.py     hide stock apps + gaming device setup
+    home_launcher.py      build Extreme Game Center home app (javac/aapt2/d8)
+    _proc.py              cmd /c wrapping for SDK .bat tools on Windows
     system_check.py     Windows capability checks + DISM repair command
   ui/
     main_window.py      Dashboard / Performance / Games / Setup + wiring
     keymap_editor.py    drag-and-bind canvas + profile panel
     theme.py workers.py dark gaming theme, background-thread helpers
+    win32_window.py     find/focus/fit the game window (Win32)
 packaging/windows/      Inno Setup installer + build_installer.bat
 .github/workflows/      test + Windows .exe build on every push
 tests/                  pytest suite for the core logic

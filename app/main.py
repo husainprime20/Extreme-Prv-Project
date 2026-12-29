@@ -29,7 +29,9 @@ def main(argv: list[str] | None = None) -> int:
     app = QApplication(argv if argv is not None else sys.argv)
     app.setApplicationName("ExtremeAppPlayer")
     app.setOrganizationName("Extreme")
-    app.setApplicationVersion("1.0.0")
+    from app import __version__
+
+    app.setApplicationVersion(__version__)
 
     # Icon next to the executable / source tree when available.
     import os
