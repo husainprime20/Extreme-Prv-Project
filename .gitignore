@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Build outputs
+dist/
+build/
+Output/
+*.egg-info/
+
+# Local app data / downloads (never commit the multi-GB Android SDK)
+sdk/
+runtime/
+downloads/
+avd/
+*.apk
+*.zip
+*.tar.gz
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

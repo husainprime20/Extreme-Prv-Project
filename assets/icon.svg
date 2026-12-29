@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- ExtremeAppPlayer logo: lightning bolt over a dark rounded tile.
+     The bolt is the master mark; extreme.ico / extremeappplayer.png in
+     this folder are renders of it (see tools/make_icon.py). -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#16233f"/>
+      <stop offset="1" stop-color="#0b0e14"/>
+    </linearGradient>
+    <linearGradient id="bolt" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffb03a"/>
+      <stop offset="1" stop-color="#ff6a00"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="52" fill="url(#tile)"/>
+  <rect x="8" y="8" width="240" height="240" rx="52" fill="none" stroke="#263354" stroke-width="3"/>
+  <polygon points="146,28 74,140 118,140 102,228 184,108 138,108" fill="url(#bolt)"/>
+</svg>

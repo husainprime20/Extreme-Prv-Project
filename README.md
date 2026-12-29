@@ -1,1 +1,177 @@
-# Extreme-Prv-Project
+![ExtremeAppPlayer](assets/extremeappplayer.png)
+
+# ExtremeAppPlayer
+
+**Android gaming player for Windows** — BlueStacks-style keymapping, host-GPU
+rendering and measured FPS, in a small setup that downloads Android on first run.
+
+ExtremeAppPlayer is the Windows sibling of the Linux SwagPlayer emulator
+(`curl -fsSL https://swagplayer.com/install.sh | bash` installs the Linux
+build). The Linux build uses Linux-only technology (a redroid container,
+DMA-BUF zero-copy display, binderfs/uinput), so it cannot simply be renamed
+and run on Windows. ExtremeAppPlayer is therefore a clean Windows build:
+it runs Google's official **Android Emulator** and adds the gaming layer
+(keymapping, presets, APK management, FPS monitoring) on top.
+
+## Which engine gives more FPS / less latency on Windows?
+
+| Approach | How it works | FPS / latency verdict |
+| --- | --- | --- |
+| **Official Android Emulator (chosen)** | Hyper-V hypervisor (WHPX) + direct host-GPU rendering (gfxstream). The same engine Android Studio ships. | **Fastest stable option on Windows.** No video-streaming hop between Android and your screen. |
+| WSL2 + redroid (SwagPlayer's Linux stack) | A Linux VM inside Windows, Docker inside that, Android frames streamed out. | Slower on Windows: VM-in-VM overhead **plus** encode/stream latency. The Linux DMA-BUF path that makes SwagPlayer fast does not exist through WSLg. |
+| MSI App Player / BlueStacks | Proprietary hypervisor + direct rendering + tuned input stack, ~a decade of work. | The benchmark, not reproducible 1:1. ExtremeAppPlayer matches the *keymapping experience* (~90%: WASD stick, shoot-on-mouse, drag-to-place buttons, per-game profiles) on the official engine. |
+
+Honest ceiling: real FPS is limited by your GPU, the guest display refresh
+you pick, and the game's own FPS cap (many shooters cap at 90/120). The
+Dashboard FPS number is **measured** from the game's frame timestamps —
+never a marketing number.
+
+## Features (v1.0)
+
+- 🚀 **Performance presets** — Low / Balanced / Performance / Extreme with
+  auto RAM + CPU sizing for your PC, host-GPU rendering, `-netfast`
+  networking (no simulated latency), boot animations and window animations off.
+- 🎮 **BlueStacks-style keymapping** —
+  - WASD virtual joystick, mouse aim with **shoot mode** (hold Fire / Scope
+    and steer the camera), ADS toggles, hold/toggle buttons, mouse-wheel weapon switch
+  - **Raw Input** mouse (no Windows pointer acceleration) with pointer lock
+  - Visual drag-and-drop editor; bind any keyboard key or mouse button
+  - Per-game profiles with sensible presets: **Free Fire / MAX, PUBG Mobile /
+    BGMI, COD Mobile** — drag them over your in-game buttons once, then they
+    auto-apply when you launch that game from ExtremeAppPlayer
+  - Press **F9** any time to suspend/resume keymapping (e.g. to type chat)
+- 📦 **Games & APKs** — drag-and-drop `.apk` install, app list, launch/uninstall,
+  Play Store button, direct ADB access
+- 📊 **Live FPS** — FPS, frame time and long-frame % from `dumpsys gfxinfo`
+- 🛠 **Setup wizard** — system checks (virtualization, WHPX, RAM, disk, GPU)
+  with fix hints, one-click Android download, admin DISM button for the
+  Hypervisor Platform feature
+
+## Requirements
+
+- Windows 10 1803+ or Windows 11, **64-bit**
+- CPU virtualization **enabled in BIOS/UEFI** (Intel VT-x / AMD SVM)
+- **Windows Hypervisor Platform** feature enabled (Setup page can do this —
+  admin + one reboot)
+- 8 GB RAM minimum (16 GB recommended), ~12 GB free disk for Android + games
+- Up-to-date GPU drivers (NVIDIA / AMD / Intel)
+
+## Install (end users)
+
+1. Download `ExtremeAppPlayer-Setup.exe` (GitHub Actions artifacts on this
+   repo, or the Releases page of a tagged build) and run it — per-user
+   install, no admin needed. A portable zip is published too.
+2. Open **Setup & System** → run the checks → **Download & install Android**
+   (one time, ~6 GB from Google's servers; a JDK is fetched only if your PC
+   has no Java 17+).
+3. **Dashboard → Start Android.** Pick the **Extreme** preset on the
+   Performance page if your PC is strong.
+4. Install your game (Play Store inside Android, or drag an `.apk` onto the
+   Games & APKs page), launch it **from the Games page** so its keymapping
+   profile auto-applies, then fine-tune controls on the Keymapping page.
+
+Layout note: preset button positions are starting points — exactly like
+BlueStacks first run, drag each control over the matching button in your
+game and press Save.
+
+## Build from source (Windows)
+
+```bat
+:: Dev-run from source (no build):
+run_windows.bat
+
+:: Full build: ExtremeAppPlayer.exe + Output\ExtremeAppPlayer-Setup.exe
+packaging\windows\build_installer.bat
+```
+
+CI (`.github/workflows/build-windows.yml`, windows-latest) runs the unit
+tests, builds with PyInstaller, smoke-launches the exe, compiles the Inno
+Setup installer and uploads both artifacts on every push. Pushing a `v*`
+tag also attaches them to a GitHub Release.
+
+## How it works
+
+```
+Windows Raw Input ──► KeymapEngine ──► persistent `adb shell`
+(1000 Hz mouse,        (joystick,        sendevent multitouch
+ no accel)              aim, buttons)    ──► Android /dev/input/event*
+
+ExtremeAppPlayer ──► emulator.exe -avd ExtremeAppPlayer -accel on -gpu host
+                     └─ Hyper-V (WHPX) virtualizes an x86_64 Android guest
+                        with a Google Play system image; frames render
+                        directly on your host GPU (gfxstream).
+```
+
+- The setup exe is small on purpose: the multi-GB Android SDK/image lives in
+  `%LOCALAPPDATA%\ExtremeAppPlayer\` and is fully deletable (Setup page →
+  "Delete Android data").
+- Input injection uses **one persistent ADB shell** writing Linux
+  `sendevent` multitouch events — no process spawn per keypress.
+- Everything downloaded comes from Google (`dl.google.com`,
+  `developer.android.com`) or Eclipse Adoptium. No telemetry, no ads,
+  no accounts.
+
+## Troubleshooting
+
+- **"Emulator exited immediately" / acceleration errors** — virtualization is
+  off in BIOS, or the Hypervisor Platform feature is missing. Setup page →
+  checks show which; enable VT-x/SVM, run the admin DISM button, reboot.
+- **Black screen in game, sound works** — pick *ANGLE / DirectX* graphics on
+  the Performance page, restart Android, and update GPU drivers.
+- **Low FPS** — Extreme preset, 720p, close browser/overlay apps, make sure
+  the Windows power plan is High Performance and the game uses your discrete GPU.
+- **Mouse aim feels wrong** — raise/lower sensitivity on the Keymapping page;
+  enable *drag* aim mode if your game has a dedicated fire button you prefer
+  tapping with a key instead of LMB.
+- **Can't type chat in game** — press **F9** to suspend keymapping, type, F9 again.
+- **Stuck booting** — Performance → Low preset + ANGLE graphics, then Start again.
+
+## Project layout
+
+```
+app/
+  main.py               entry point (Windows AppUserModelId, icon, filters)
+  core/                 pure-Python logic (unit-tested, no Qt)
+    paths.py            per-user data layout (%LOCALAPPDATA%\ExtremeAppPlayer)
+    config.py           settings JSON
+    performance.py      presets, launch flags, AVD tuning, guest tweaks
+    sdk_manager.py      JDK + cmdline-tools + SDK packages + first-run install
+    avd_manager.py      AVD create / config.ini merging
+    emulator_runner.py  spawn/stop emulator.exe (logs to file)
+    adb.py              ADB client + persistent shell for sendevent
+    fps_monitor.py      gfxinfo framestats → FPS / frame time
+    keymap.py           profile schema, storage, key/scancode mapping
+    presets.py          Free Fire / PUBG / CODM starting layouts
+    input_engine.py     WASD/aim/buttons → multitouch slots state machine
+    raw_input_windows.py  Raw Input sink thread (mouse deltas, pointer lock)
+    system_check.py     Windows capability checks + DISM repair command
+  ui/
+    main_window.py      Dashboard / Performance / Games / Setup + wiring
+    keymap_editor.py    drag-and-bind canvas + profile panel
+    theme.py workers.py dark gaming theme, background-thread helpers
+packaging/windows/      Inno Setup installer + build_installer.bat
+.github/workflows/      test + Windows .exe build on every push
+tests/                  pytest suite for the core logic
+assets/                 icon.svg (master) + extreme.ico / .png renders
+tools/make_icon.py      regenerate icons (python tools/make_icon.py)
+docs/ORIGIN.md          where this Windows build came from (SwagPlayer Linux)
+```
+
+## Development
+
+```bash
+pip install -r requirements-dev.txt
+python -m pytest tests/ -v     # core logic tests (no Windows needed)
+python -m app.main             # dev-run (Windows recommended for UI/input)
+```
+
+## Disclaimer
+
+ExtremeAppPlayer is an independent Windows project inspired by the Linux
+SwagPlayer emulator. It is not affiliated with Google, BlueStacks, MSI,
+Garena, Tencent/Krafton or Activision. Android, Google Play and all game
+titles are trademarks of their respective owners. Performance varies by
+hardware and game; FPS figures are measured live, not guaranteed.
+
+License: MIT (see `LICENSE`) — covers this repository's code only. The
+Android SDK/emulator/images are Google's, under Google's terms.
