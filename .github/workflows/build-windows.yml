@@ -1,0 +1,118 @@
+name: Build ExtremeAppPlayer for Windows
+
+on:
+  push:
+    branches: [main, "arena/**"]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    name: Tests (core logic)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install test deps
+        run: pip install pytest
+      - name: Run unit tests
+        run: python -m pytest tests/ -v
+
+  build-windows:
+    name: Build Windows .exe + installer
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+
+      - name: Run tests on Windows too
+        shell: pwsh
+        run: python -m pytest tests/ -v
+
+      - name: Build app with PyInstaller
+        shell: pwsh
+        run: python -m PyInstaller ExtremeAppPlayer.spec --noconfirm
+
+      - name: Smoke-check the exe exists
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "dist\ExtremeAppPlayer\ExtremeAppPlayer.exe")) {
+            throw "ExtremeAppPlayer.exe was not produced"
+          }
+          Get-ChildItem dist\ExtremeAppPlayer | Select-Object -First 10
+
+      - name: Smoke-launch the exe (must stay alive)
+        shell: pwsh
+        run: |
+          $env:EXTREMEAPLAYER_HOME = "$env:RUNNER_TEMP\ExtremeSmoke"
+          $proc = Start-Process "dist\ExtremeAppPlayer\ExtremeAppPlayer.exe" -PassThru
+          Start-Sleep -Seconds 10
+          if ($proc.HasExited) {
+            throw "ExtremeAppPlayer.exe exited during startup (code $($proc.ExitCode))"
+          }
+          Stop-Process -Id $proc.Id -Force
+          echo "Smoke launch OK"
+
+      - name: Find or install Inno Setup
+        shell: pwsh
+        run: |
+          $candidates = @(
+            "$env:ProgramFiles\Inno Setup 6\ISCC.exe",
+            "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          )
+          $iscc = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) {
+            choco install innosetup --yes --no-progress
+            $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          }
+          echo "ISCC=$iscc" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Build installer
+        shell: pwsh
+        run: |
+          & $env:ISCC packaging\windows\ExtremeAppPlayer.iss
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
+          Get-ChildItem Output
+
+      - name: Make portable zip
+        shell: pwsh
+        run: Compress-Archive -Path dist\ExtremeAppPlayer -DestinationPath ExtremeAppPlayer-portable-win64.zip
+
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ExtremeAppPlayer-Windows-Setup
+          path: Output/ExtremeAppPlayer-Setup.exe
+          if-no-files-found: error
+
+      - name: Upload portable artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ExtremeAppPlayer-Windows-Portable
+          path: ExtremeAppPlayer-portable-win64.zip
+          if-no-files-found: error
+
+      - name: Attach to GitHub Release (tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            Output/ExtremeAppPlayer-Setup.exe
+            ExtremeAppPlayer-portable-win64.zip
+          generate_release_notes: true

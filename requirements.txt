@@ -1,0 +1,2 @@
+# ExtremeAppPlayer runtime dependencies (UI only - core is pure stdlib)
+PySide6>=6.7,<7
