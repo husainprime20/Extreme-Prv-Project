@@ -164,8 +164,14 @@ jobs:
       - name: Compile ExtremeHypervisor checker (user-mode tool)
         shell: pwsh
         run: |
-          cl /EHsc driver\user-mode\extreme-hv-check.cpp /Fe:extreme-hv-check.exe
-          if ($LASTEXITCODE -ne 0) { throw "checker compile failed" }
+          Get-Command cl -ErrorAction SilentlyContinue | Select-Object -First 1 Source
+          cl /EHsc driver\user-mode\extreme-hv-check.cpp /Fe:extreme-hv-check.exe 2>&1 | Tee-Object -FilePath cl-out.txt
+          if ($LASTEXITCODE -ne 0) {
+            $tail = (Get-Content cl-out.txt -Tail 25) -join "`n"
+            $esc = $tail.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+            Write-Host "::error title=cl compile failed::$esc"
+            throw "checker compile failed"
+          }
           .\extreme-hv-check.exe; echo "checker exit=$LASTEXITCODE (2 = driver not installed, expected on CI)"
 
       - name: Upload checker artifact
