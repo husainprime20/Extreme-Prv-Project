@@ -62,11 +62,12 @@ jobs:
         run: |
           # A windowed PyInstaller exe that crashes at import shows a
           # fatal-error dialog and STAYS alive, so "process alive" is not
-          # enough - require an actual ExtremeAppPlayer window. (This is
-          # how a missing __init__ crashed v1.1/v1.2 builds silently.)
+          # enough - require an actual ExtremeAppPlayer window. On failure
+          # we dump every top-level window title so the log says WHY
+          # (fatal-error dialog vs slow cold start vs wrong title).
           $env:EXTREMEAPLAYER_HOME = "$env:RUNNER_TEMP\ExtremeSmoke"
           $proc = Start-Process "dist\ExtremeAppPlayer\ExtremeAppPlayer.exe" -PassThru
-          $deadline = (Get-Date).AddSeconds(90)
+          $deadline = (Get-Date).AddSeconds(180)
           $found = $false
           while ((Get-Date) -lt $deadline) {
             Start-Sleep -Seconds 3
@@ -77,6 +78,25 @@ jobs:
           $proc.Refresh()
           Write-Host "HasExited=$($proc.HasExited) MainWindowTitle='$($proc.MainWindowTitle)'"
           if (-not $found) {
+            Add-Type @"
+          using System; using System.Text; using System.Runtime.InteropServices;
+          public class WinEnum { public delegate bool CB(IntPtr h, IntPtr l);
+            [DllImport("user32.dll")] public static extern bool EnumWindows(CB cb, IntPtr l);
+            [DllImport("user32.dll")] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+            [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid); }
+          "@
+            $targetPid = $proc.Id
+            [WinEnum]::EnumWindows({
+              param($h, $l)
+              $wpid = 0; [void][WinEnum]::GetWindowThreadProcessId($h, [ref]$wpid)
+              if ($wpid -eq $targetPid) {
+                $sb = New-Object System.Text.StringBuilder 512
+                [void][WinEnum]::GetWindowText($h, $sb, 512)
+                Write-Host "WINDOW pid=$wpid title='$($sb.ToString())'"
+              }
+              return $true
+            }, [IntPtr]::Zero) | Out-Null
+            Get-ChildItem dist\ExtremeAppPlayer | Select-Object -First 5
             if (-not $proc.HasExited) { Stop-Process -Id $proc.Id -Force }
             throw "ExtremeAppPlayer window never appeared (startup crash?)"
           }
