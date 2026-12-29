@@ -47,6 +47,20 @@ greet the stock Android home screen). **v1.1 hides it, MSI-style:**
   hide-stock-apps, boot-into-game, window fit/size, accent color theme,
   plus the performance presets and per-game controls themselves.
 
+### S-tier features + kernel driver M0 (v1.3)
+
+- **Multi-instance manager**: create/clone/start/stop/delete extra
+  Androids (ports 5556/5558…, own data) and play several games at once.
+- **Gamepad**: Xbox-style controller in-game (sticks move/aim, buttons
+  bind like keys — your imported .cfg gamepad binds work too).
+- **Macro recorder/player** on the Keymapping page, plus an in-game
+  **FPS overlay** widget and a **Rotate screen** button.
+- **`driver/`**: ExtremeHypervisor M0 probe driver (real WDM C code:
+  Intel VT-x/EPT and AMD-V/NPT detection + per-core VMXON trial, app
+  check in Setup → Check Extreme driver). Honest roadmap to a full
+  no-Hyper-V hypervisor in `driver/README.md` — M0 does not run guests
+  yet; WHPX is still the fast accelerator today.
+
 ### No Hyper-V / low PCs / our own Android (v1.2)
 
 Your call: **no Hyper-V overhead, works on low PCs, everything ours.**
@@ -71,7 +85,7 @@ ParserVersion-17 file): Pan shooting mode (Ctrl toggle / P suspend),
 sensitivity + separate Y-ratio, WASD Dpad, and every tap button with
 its label — duplicates/scripts/gamepad alternates are reported, not hidden.
 
-## Features (v1.2)
+## Features (v1.3)
 
 - 🚀 **Performance presets** — Low / Balanced / Performance / Extreme with
   auto RAM + CPU sizing for your PC, host-GPU rendering, `-netfast`

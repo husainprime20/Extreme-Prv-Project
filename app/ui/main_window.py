@@ -36,6 +36,7 @@ from app.core.config import AppConfig
 from app.core.emulator_runner import EmulatorRunner
 from app.core.fps_monitor import FpsMonitor
 from app.core.input_engine import KeymapEngine, SendeventInjector, discover_touch_device
+from app.core.instances import InstanceStore, clone_avd, delete_avd
 from app.core.keymap import KeymapStore
 from app.core.paths import AppPaths, is_windows
 from app.ui.keymap_editor import KeymapPage, qt_key_to_name
@@ -85,6 +86,12 @@ class MainWindow(QWidget):
         self._anchor: tuple[int, int] | None = None
         self._last_toggle_ms = 0.0
         self._keymap_on = self.config.keymapping_enabled
+        self._tray = None
+        self._quick_tiles: dict = {}
+        self.instance_store = InstanceStore.load(paths.root)
+        self._extra_runners: dict[str, EmulatorRunner] = {}
+        self._gamepad_thread = None
+        self._overlay = None
 
         self.setWindowTitle("ExtremeAppPlayer")
         self.resize(1180, 760)
@@ -107,6 +114,9 @@ class MainWindow(QWidget):
         self._display_timer = QTimer(self)
         self._display_timer.timeout.connect(self._refresh_display_async)
         self._display_timer.setInterval(3000)
+        self._overlay_timer = QTimer(self)
+        self._overlay_timer.timeout.connect(self._position_overlay)
+        self._overlay_timer.setInterval(600)
 
     # ----------------------------------------------------------------------
     # UI construction
@@ -138,6 +148,7 @@ class MainWindow(QWidget):
             ("⚙️  Performance & Customize", self._build_performance()),
             ("🎮  Keymapping", self._build_keymapping()),
             ("📦  Games & APKs", self._build_games()),
+            ("🗂  Instances", self._build_instances()),
             ("🛠  Setup & System", self._build_setup()),
         ]
         for label, page in pages:
@@ -253,10 +264,12 @@ class MainWindow(QWidget):
         b2 = QPushButton("🎮 Open keymapping")
         b2.clicked.connect(lambda: self._go(2))
         b3 = QPushButton("⬇  Download Android (first run)")
-        b3.clicked.connect(lambda: self._go(4))
+        b3.clicked.connect(lambda: self._go(5))
         self.btn_playstore = QPushButton("🛒 Open Play Store (in Android)")
         self.btn_playstore.clicked.connect(self._open_play_store)
-        for b in (b1, b2, b3, self.btn_playstore):
+        self.btn_rotate = QPushButton("⟳ Rotate screen")
+        self.btn_rotate.clicked.connect(self._rotate_screen)
+        for b in (b1, b2, b3, self.btn_playstore, self.btn_rotate):
             qrow.addWidget(b)
         quick_lay.addLayout(qrow)
         lay.addWidget(quick_card)
@@ -397,12 +410,18 @@ class MainWindow(QWidget):
             "Hide stock Google apps in Android (Gmail, Maps, YouTube, Photos...)")
         self.cust_boot_game = QCheckBox(
             "Boot straight into my last game (skip the Android home screen)")
+        self.cust_gamepad = QCheckBox(
+            "Controller support (Xbox/XInput gamepad: sticks aim/move, "
+            "buttons bind like keys - your .cfg Gamepad binds work)")
+        self.cust_overlay = QCheckBox(
+            "Show FPS overlay in the game window corner")
         self.cust_autofocus = QCheckBox(
             "Auto-focus the game window when I press Play")
         self.cust_minimize = QCheckBox(
             "Minimize launcher to tray while playing "
             "(double-click the tray icon to bring it back)")
         for w in (self.cust_home, self.cust_hide_stock, self.cust_boot_game,
+                  self.cust_gamepad, self.cust_overlay,
                   self.cust_autofocus, self.cust_minimize):
             cust_lay.addWidget(w)
 
@@ -457,6 +476,7 @@ class MainWindow(QWidget):
     def _build_keymapping(self) -> QWidget:
         self.keymap_page = KeymapPage(self.store)
         self.keymap_page.profile_applied.connect(self._apply_profile)
+        self.keymap_page.engine_provider = lambda: self._engine
         return self.keymap_page
 
     def _build_games(self) -> QWidget:
@@ -521,8 +541,11 @@ class MainWindow(QWidget):
         self.btn_checks.clicked.connect(self._refresh_checks)
         self.btn_dism = QPushButton("⚠ Enable virtualization features (admin)")
         self.btn_dism.clicked.connect(self._enable_hypervisor)
+        self.btn_driver = QPushButton("🔧 Check Extreme driver (experimental)")
+        self.btn_driver.clicked.connect(self._check_driver)
         brow.addWidget(self.btn_checks)
         brow.addWidget(self.btn_dism)
+        brow.addWidget(self.btn_driver)
         brow.addStretch(1)
         cl.addLayout(brow)
         lay.addWidget(card)
@@ -850,6 +873,16 @@ class MainWindow(QWidget):
         self.perf_fastboot.setChecked(cfg.fast_boot)
         self.perf_keymap.setChecked(cfg.keymapping_enabled)
         self.accent_preview.setStyleSheet(f"color: {cfg.accent_color}; font-size: 20px;")
+        self.cust_home.setChecked(cfg.extreme_home_enabled)
+        self.cust_hide_stock.setChecked(cfg.hide_stock_apps)
+        self.cust_boot_game.setChecked(cfg.boot_into_last_game)
+        self.cust_gamepad.setChecked(cfg.gamepad_enabled)
+        self.cust_overlay.setChecked(cfg.show_fps_overlay)
+        self.cust_autofocus.setChecked(cfg.auto_focus_game)
+        self.cust_minimize.setChecked(cfg.minimize_on_play)
+        widx = self.cust_window_fit.findData(cfg.window_fit)
+        if widx >= 0:
+            self.cust_window_fit.setCurrentIndex(widx)
         eidx = self.perf_engine.findData(cfg.engine_mode)
         if eidx >= 0:
             self.perf_engine.setCurrentIndex(eidx)
@@ -917,6 +950,8 @@ class MainWindow(QWidget):
         cfg.extreme_home_enabled = self.cust_home.isChecked()
         cfg.hide_stock_apps = self.cust_hide_stock.isChecked()
         cfg.boot_into_last_game = self.cust_boot_game.isChecked()
+        cfg.gamepad_enabled = self.cust_gamepad.isChecked()
+        cfg.show_fps_overlay = self.cust_overlay.isChecked()
         cfg.auto_focus_game = self.cust_autofocus.isChecked()
         cfg.minimize_on_play = self.cust_minimize.isChecked()
         cfg.window_fit = str(self.cust_window_fit.currentData() or "fit")
@@ -966,7 +1001,7 @@ class MainWindow(QWidget):
         if self._worker is not None and self._worker.isRunning():
             return
         if not self._android_ready():
-            self._go(4)
+            self._go(5)
             return
         self._read_perf_widgets()
         self._save_config()
@@ -1092,6 +1127,10 @@ class MainWindow(QWidget):
                                         lambda: self._display_size)
             self._engine.set_enabled(self._keymap_on and profile.enabled)
             self._start_raw_input()
+            self._start_gamepad()
+            if self.config.show_fps_overlay:
+                self._overlay_timer.start()
+                QTimer.singleShot(400, self._position_overlay)
             self._tick_timer.start()
             self._display_timer.start()
             self._log(f"Keymapping active with profile '{profile.name}' "
@@ -1140,6 +1179,15 @@ class MainWindow(QWidget):
         if self._engine is not None:
             self._engine.release_all()
             self._engine = None
+        if self._gamepad_thread is not None:
+            try:
+                self._gamepad_thread.stop()
+            except Exception:
+                pass
+            self._gamepad_thread = None
+        self._overlay_timer.stop()
+        if self._overlay is not None:
+            self._overlay.hide_overlay()
         if self._raw_thread is not None:
             try:
                 self._raw_thread.stop()
@@ -1160,6 +1208,8 @@ class MainWindow(QWidget):
         self.lbl_long.setText("—")
 
     def _on_fps(self, stats: dict) -> None:
+        if self.config.show_fps_overlay and self._overlay is not None:
+            self._overlay.set_stats(stats.get("fps", "—"), stats.get("frame_ms", "—"))
         self.lbl_fps.setText(str(stats.get("fps", "—")))
         self.lbl_frame.setText(f"{stats.get('frame_ms', '—')} ms")
         self.lbl_long.setText(f"{stats.get('long_frame_pct', '—')} %")
@@ -1167,6 +1217,272 @@ class MainWindow(QWidget):
     # ----------------------------------------------------------------------
     # Input pipeline
     # ----------------------------------------------------------------------
+    # -- gamepad / overlay / rotation / driver -------------------------------
+    def _start_gamepad(self) -> None:
+        self._gamepad_thread = None
+        if not is_windows() or self._engine is None or not self.config.gamepad_enabled:
+            return
+        from app.core.xinput_gamepad import XInputThread
+
+        engine = self._engine
+        thread = XInputThread(
+            on_left_stick=lambda x, y: engine.on_gamepad_left_stick(x, y),
+            on_right_stick=lambda x, y: engine.on_gamepad_right_stick(x, y),
+            on_button=lambda name, pressed: engine.on_gamepad_button(name, pressed),
+        )
+        thread.start()
+        self._gamepad_thread = thread
+        self._log("Controller support on (Xbox/XInput). Bind GAMEPAD_* "
+                  "buttons in Keymapping profiles.")
+
+    def _ensure_overlay(self):
+        if self._overlay is None:
+            from app.ui.fps_overlay import FpsOverlay
+
+            self._overlay = FpsOverlay()
+        return self._overlay
+
+    def _position_overlay(self) -> None:
+        if not self.config.show_fps_overlay or not self.runner.running:
+            if self._overlay is not None:
+                self._overlay.hide_overlay()
+            return
+        try:
+            from app.ui.win32_window import find_emulator_window, get_window_rect
+
+            hwnd = find_emulator_window(self.paths.emulator_exe())
+            rect = get_window_rect(hwnd) if hwnd else None
+            overlay = self._ensure_overlay()
+            if rect is None:
+                overlay.hide_overlay()
+            else:
+                overlay.place_over(rect)
+        except Exception:
+            pass
+
+    def _rotate_screen(self) -> None:
+        if not self.runner.running:
+            self._log("Start Android first, then rotate.")
+            return
+        try:
+            self.adb.run("emu", "rotate", timeout=20, check=False)
+            self._log("Screen rotated (landscape/portrait). "
+                      "Keymapping coordinates follow automatically.")
+            self._refresh_display_async()
+        except Exception as exc:
+            self._log(f"Rotate failed: {exc}")
+
+    def _check_driver(self) -> None:
+        from app.core import driver_probe
+
+        status = driver_probe.query_driver()
+        report = status.report()
+        self._log(report)
+        QMessageBox.information(self, "ExtremeHypervisor driver (M0 probe)", report)
+
+    # -- Instances page -------------------------------------------------------
+    def _build_instances(self) -> QWidget:
+        page = QWidget()
+        lay = QVBoxLayout(page)
+        lay.setContentsMargins(18, 6, 18, 18)
+        lay.setSpacing(12)
+        card, cl = _card("Android instances (multi-instance)")
+        cl.addWidget(QLabel(
+            "Run several Androids at once (each gets its own port/data). "
+            "The Main instance (port 5554) is the fully-featured one with "
+            "keymapping + FPS + gamepad; extras boot/play in their own "
+            "windows - click a window to play it. Switching which window "
+            "has focus is how every emulator routes your keyboard.",
+            objectName="muted"))
+        self.instance_list = QListWidget()
+        self.instance_list.itemSelectionChanged.connect(self._refresh_instance_buttons)
+        cl.addWidget(self.instance_list, 1)
+        brow = QHBoxLayout()
+        self.btn_inst_new = QPushButton("➕ New instance")
+        self.btn_inst_new.clicked.connect(self._create_instance)
+        self.btn_inst_clone = QPushButton("⧉ Clone selected")
+        self.btn_inst_clone.clicked.connect(self._clone_instance)
+        self.btn_inst_start = QPushButton("▶ Start selected")
+        self.btn_inst_start.clicked.connect(self._start_selected_instance)
+        self.btn_inst_stop = QPushButton("■ Stop selected")
+        self.btn_inst_stop.clicked.connect(self._stop_selected_instance)
+        self.btn_inst_delete = QPushButton("🗑 Delete selected", objectName="danger")
+        self.btn_inst_delete.clicked.connect(self._delete_instance)
+        for b in (self.btn_inst_new, self.btn_inst_clone, self.btn_inst_start,
+                  self.btn_inst_stop, self.btn_inst_delete):
+            brow.addWidget(b)
+        cl.addLayout(brow)
+        lay.addWidget(card, 1)
+        self._refresh_instance_list()
+        return page
+
+    def _instance_running(self, inst) -> bool:
+        if inst.port == 5554:
+            return self.runner.running
+        runner = self._extra_runners.get(inst.name)
+        return bool(runner and runner.running)
+
+    def _refresh_instance_list(self) -> None:
+        if not hasattr(self, "instance_list"):
+            return
+        current = self._selected_instance_name()
+        self.instance_list.clear()
+        for inst in self.instance_store.instances:
+            state = "running" if self._instance_running(inst) else "stopped"
+            label = "★ " if inst.port == 5554 else "· "
+            item = QListWidgetItem(
+                f"{label}{inst.name}  —  {inst.avd_name}  •  port {inst.port}  •  {state}")
+            item.setData(Qt.ItemDataRole.UserRole, inst.name)
+            self.instance_list.addItem(item)
+            if inst.name == current:
+                self.instance_list.setCurrentItem(item)
+
+    def _selected_instance_name(self) -> str:
+        item = self.instance_list.currentItem() if hasattr(self, "instance_list") else None
+        return str(item.data(Qt.ItemDataRole.UserRole)) if item else ""
+
+    def _refresh_instance_buttons(self) -> None:
+        pass  # buttons always available; actions validate selection
+
+    def _create_instance(self) -> None:
+        from PySide6.QtWidgets import QInputDialog
+
+        name, ok = QInputDialog.getText(self, "New instance", "Instance name:")
+        if not ok or not name.strip():
+            return
+        if not self._android_ready() and not self.paths.android_ready():
+            QMessageBox.warning(self, "Android not installed",
+                                "Download Android first (Setup page), then create instances.")
+            self._go(5)
+            return
+        inst = self.instance_store.add(name.strip())
+        self._log(f"Creating instance '{inst.name}' ({inst.avd_name}, port {inst.port})...")
+        paths = self.paths
+        ram, cores = self._effective()
+
+        def work(_progress, log, _cancelled):
+            image = paths.installed_system_image()
+            if self.config.custom_image_dir:
+                ok_img, _p, resolved = custom_image.validate_custom_image(
+                    self.config.custom_image_dir)
+                if ok_img and resolved is not None:
+                    custom_image.create_custom_avd(
+                        paths, resolved, inst.avd_name,
+                        resolution_key=self.config.resolution, dpi=self.config.dpi,
+                        ram_mb=ram, cores=cores, gpu_mode=self.config.gpu_mode)
+                    log(f"Instance {inst.name} created from your custom image.")
+                    return inst.name
+            if not image:
+                raise RuntimeError("No system image available - run the Android download first.")
+            java_home = None
+            from app.core.home_launcher import java_home_for
+
+            java_home = java_home_for(paths)
+            avd_manager.create_avd(paths, inst.avd_name, image, java_home, on_log=log)
+            avd_manager.update_avd_config(
+                paths, inst.avd_name, resolution_key=self.config.resolution,
+                dpi=self.config.dpi, ram_mb=ram, cores=cores,
+                gpu_mode=self.config.gpu_mode)
+            log(f"Instance {inst.name} ready on port {inst.port}.")
+            return inst.name
+
+        self._worker = CallableWorker(work, self)
+        self._worker.log_line.connect(self._log)
+        self._worker.succeeded.connect(lambda _r: self._refresh_instance_list())
+        self._worker.failed.connect(lambda m: QMessageBox.critical(self, "Create failed", m))
+        self._worker.finished.connect(self._on_worker_finished)
+        self._worker.start()
+
+    def _clone_instance(self) -> None:
+        name = self._selected_instance_name()
+        inst = self.instance_store.get(name) if name else None
+        if inst is None:
+            return
+        new_inst = self.instance_store.add(f"{inst.name} copy")
+        try:
+            clone_avd(self.paths, inst.avd_name, new_inst.avd_name, on_log=self._log)
+        except Exception as exc:
+            self.instance_store.remove(new_inst.name)
+            QMessageBox.critical(self, "Clone failed", str(exc))
+            return
+        self._refresh_instance_list()
+        self._log(f"Cloned '{inst.name}' -> '{new_inst.name}' (port {new_inst.port}).")
+
+    def _start_selected_instance(self) -> None:
+        name = self._selected_instance_name()
+        inst = self.instance_store.get(name) if name else None
+        if inst is None:
+            return
+        if inst.port == 5554:
+            self._go(0)
+            self._start_emulator()
+            return
+        if inst.name in self._extra_runners and self._extra_runners[inst.name].running:
+            return
+        ram, cores = self._effective()
+        accel = performance.launch_accel_for(self.config.engine_mode, self.config.accel)
+        runner = EmulatorRunner(self.paths, serial=inst.serial)
+        self._extra_runners[inst.name] = runner
+        cmd = runner.build_command(
+            inst.avd_name, ram_mb=ram, cores=cores, gpu_mode=self.config.gpu_mode,
+            accel=accel, netfast=self.config.netfast, fast_boot=self.config.fast_boot)
+        adb = AdbClient(self.paths.adb_exe(), serial=inst.serial)
+
+        def work(_progress, log, _cancelled):
+            log(f"Starting instance {inst.name} on port {inst.port}...")
+            runner.start(cmd, on_log=log)
+            ok = adb.wait_boot_completed(timeout_s=360)
+            if not ok:
+                raise RuntimeError(f"Instance {inst.name} did not finish booting.")
+            log(f"Instance {inst.name} is up ({inst.serial}).")
+            return inst.name
+
+        self._worker = CallableWorker(work, self)
+        self._worker.log_line.connect(self._log)
+        self._worker.succeeded.connect(lambda _r: self._refresh_instance_list())
+        self._worker.failed.connect(lambda m: self._log(f"Instance start failed: {m}"))
+        self._worker.finished.connect(self._on_worker_finished)
+        self._worker.start()
+
+    def _stop_selected_instance(self) -> None:
+        name = self._selected_instance_name()
+        inst = self.instance_store.get(name) if name else None
+        if inst is None:
+            return
+        if inst.port == 5554:
+            self._stop_emulator()
+            return
+        runner = self._extra_runners.get(inst.name)
+        if runner is not None:
+            adb = AdbClient(self.paths.adb_exe(), serial=inst.serial)
+            threading.Thread(target=lambda: runner.stop(adb), daemon=True).start()
+            self._log(f"Stopping instance {inst.name}...")
+        QTimer.singleShot(1200, self._refresh_instance_list)
+
+    def _delete_instance(self) -> None:
+        name = self._selected_instance_name()
+        inst = self.instance_store.get(name) if name else None
+        if inst is None:
+            return
+        if inst.port == 5554:
+            QMessageBox.information(self, "Main instance",
+                                    "The Main instance (port 5554) can't be deleted. "
+                                    "Use Setup -> Delete Android data to reset everything.")
+            return
+        answer = QMessageBox.question(
+            self, "Delete instance?",
+            f"Delete instance '{inst.name}' and ALL its Android data (games/saves inside it)?")
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        if self._instance_running(inst):
+            self._stop_selected_instance()
+        removed = self.instance_store.remove(inst.name)
+        if removed is not None:
+            delete_avd(self.paths, inst.avd_name)
+            self._extra_runners.pop(inst.name, None)
+            self._log(f"Instance {inst.name} deleted.")
+        self._refresh_instance_list()
+
     def _start_raw_input(self) -> None:
         self._raw_thread = None
         if not is_windows() or self._engine is None:

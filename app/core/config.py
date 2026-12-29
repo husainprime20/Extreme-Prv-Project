@@ -35,6 +35,8 @@ class AppConfig:
     aim_mode: str = "shoot"                # shoot | drag | always
     mouse_sensitivity: float = 6.0
     toggle_key: str = "F9"                 # suspend/resume keymapping
+    gamepad_enabled: bool = True           # XInput controller support
+    show_fps_overlay: bool = False         # in-game FPS corner overlay
     # Misc
     first_run_done: bool = False
     last_package: str = ""

@@ -59,12 +59,37 @@ _BS_KEY_MAP = {
 }
 
 
+_BS_GAMEPAD_MAP = {
+    "GamepadA": "GAMEPAD_A",
+    "GamepadB": "GAMEPAD_B",
+    "GamepadX": "GAMEPAD_X",
+    "GamepadY": "GAMEPAD_Y",
+    "GamepadDpadUp": "GAMEPAD_DPAD_UP",
+    "GamepadDpadDown": "GAMEPAD_DPAD_DOWN",
+    "GamepadDpadLeft": "GAMEPAD_DPAD_LEFT",
+    "GamepadDpadRight": "GAMEPAD_DPAD_RIGHT",
+    "GamepadLeftShoulder": "GAMEPAD_LB",
+    "GamepadRightShoulder": "GAMEPAD_RB",
+    "GamepadLTrigger": "GAMEPAD_LT",
+    "GamepadRTrigger": "GAMEPAD_RT",
+    "GamepadStart": "GAMEPAD_START",
+    "GamepadBack": "GAMEPAD_BACK",
+    "GamepadLeftThumb": "GAMEPAD_L3",
+    "GamepadRightThumb": "GAMEPAD_R3",
+}
+
+
 def map_bs_key(raw: str | None) -> str | None:
     """BlueStacks key name -> our normalized key name (None = unsupported)."""
     if not raw:
         return None
     name = str(raw).strip()
-    if not name or name.lower().startswith("gamepad"):
+    if not name:
+        return None
+    if name in _BS_GAMEPAD_MAP:
+        return _BS_GAMEPAD_MAP[name]
+    if name.lower().startswith("gamepad"):
+        # Unknown gamepad input (sticks/chords like "A + B"): unsupported.
         return None
     if name in _BS_KEY_MAP:
         return _BS_KEY_MAP[name]

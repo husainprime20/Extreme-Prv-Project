@@ -80,7 +80,7 @@ def test_map_bs_key():
     assert bluestacks_import.map_bs_key("MouseRButton") == "MOUSE_RIGHT"
     assert bluestacks_import.map_bs_key("Space") == "SPACE"
     assert bluestacks_import.map_bs_key("Oem3") == "`"
-    assert bluestacks_import.map_bs_key("GamepadA") is None
+    assert bluestacks_import.map_bs_key("GamepadA") == "GAMEPAD_A"  # gamepad binds mapped in v1.3
     assert bluestacks_import.map_bs_key("") is None
 
 

@@ -104,6 +104,17 @@ def find_emulator_window(emulator_exe: str | Path | None = None) -> int | None:
     return choose_largest(found)
 
 
+def get_window_rect(hwnd: int) -> tuple[int, int, int, int] | None:
+    """(x, y, w, h) of a window, or None off-Windows/on failure."""
+    if not is_windows() or not hwnd:
+        return None
+    rect = wintypes.RECT()
+    if ctypes.windll.user32.GetWindowRect(hwnd, ctypes.byref(rect)):
+        return (rect.left, rect.top,
+                rect.right - rect.left, rect.bottom - rect.top)
+    return None
+
+
 def _force_foreground(hwnd: int) -> None:
     user32 = ctypes.windll.user32
     kernel32 = ctypes.windll.kernel32

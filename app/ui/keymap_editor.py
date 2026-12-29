@@ -34,6 +34,7 @@ from app.core.keymap import (
     normalize_key,
 )
 from app.core.keymap import KeymapStore
+from app.core.macro import Macro, MacroRecorder, play_macro
 
 ACCENT = QColor("#ff9100")
 ACCENT_DIM = QColor(255, 145, 0, 90)
@@ -226,6 +227,9 @@ class KeymapPage(QWidget):
         self._profiles: list[KeymapProfile] = []
         self._current: KeymapProfile | None = None
         self._capturing = False
+        self.engine_provider = None  # callable -> KeymapEngine | None (set by MainWindow)
+        self._recorder: MacroRecorder | None = None
+        self._macro: Macro | None = None
 
         layout = QHBoxLayout(self)
         layout.setContentsMargins(14, 14, 14, 14)
@@ -332,6 +336,15 @@ class KeymapPage(QWidget):
         ])
         self.aim_combo.currentTextChanged.connect(self._on_aim_mode_changed)
         pv.addWidget(self.aim_combo)
+
+        macro_row = QHBoxLayout()
+        self.btn_macro_rec = QPushButton("⏺ Record macro")
+        self.btn_macro_rec.clicked.connect(self._toggle_macro_record)
+        self.btn_macro_play = QPushButton("▶ Play macro")
+        self.btn_macro_play.clicked.connect(self._play_macro)
+        macro_row.addWidget(self.btn_macro_rec)
+        macro_row.addWidget(self.btn_macro_play)
+        pv.addLayout(macro_row)
 
         self.btn_save = QPushButton("Save profile", objectName="primary")
         self.btn_save.clicked.connect(self._save)
@@ -591,6 +604,50 @@ class KeymapPage(QWidget):
         # Remove the old file if the name changed its filename.
         self.refresh_profiles(select_name=old.name)
         _ = path
+
+    def _toggle_macro_record(self) -> None:
+        engine = self.engine_provider() if self.engine_provider else None
+        if self._recorder is not None and self._recorder.recording:
+            macro = self._recorder.stop(name=self._current.name if self._current else "macro")
+            self._macro = macro
+            if engine is not None and engine.observer is self._recorder:
+                engine.observer = None
+            self._recorder = None
+            self.btn_macro_rec.setText("⏺ Record macro")
+            QMessageBox.information(
+                self, "Macro recorded",
+                f"Captured {len(macro.events)} events "
+                f"({macro.duration_ms} ms). Press Play macro while your "
+                "game is running to replay it.")
+            return
+        if engine is None:
+            QMessageBox.information(
+                self, "Start Android first",
+                "Macros record the live engine input. Start Android, "
+                "launch your game, then record.")
+            return
+        self._recorder = MacroRecorder()
+        self._recorder.start()
+        engine.observer = self._recorder
+        self.btn_macro_rec.setText("⏹ Stop recording")
+
+    def _play_macro(self) -> None:
+        engine = self.engine_provider() if self.engine_provider else None
+        if engine is None:
+            QMessageBox.information(self, "Start Android first",
+                                    "Start Android and launch your game first.")
+            return
+        if self._macro is None:
+            QMessageBox.information(self, "No macro",
+                                    "Record a macro first (Record macro button), "
+                                    "play your moves, then Stop recording.")
+            return
+        import threading
+
+        threading.Thread(
+            target=lambda: play_macro(self._macro, engine),
+            daemon=True, name="ExtremeAppPlayer-MacroPlayback",
+        ).start()
 
     def _save(self) -> None:
         if self._current is None:

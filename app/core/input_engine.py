@@ -192,6 +192,8 @@ class EngineState:
     delta_y: float = 0.0
     toggled: set[str] = field(default_factory=set)  # control ids toggled ON
     shooting_mode: bool = False  # BlueStacks Pan toggle (aim_mode="toggle")
+    gamepad_left: tuple[float, float] = (0.0, 0.0)   # (x right+, y up+)
+    gamepad_right: tuple[float, float] = (0.0, 0.0)  # (x right+, y up+)
 
 
 class KeymapEngine:
@@ -210,6 +212,7 @@ class KeymapEngine:
         self._slot_of: dict[str, int] = {}       # control id -> slot
         self._next_slot = FIRST_BUTTON_SLOT
         self._camera_xy: tuple[int, int] | None = None
+        self.observer = None  # optional MacroRecorder (see app/core/macro.py)
         self._joystick_active = False
         self._lock = threading.Lock()
 
@@ -227,6 +230,10 @@ class KeymapEngine:
             if not enabled:
                 self.release_all_locked()
                 self.state = EngineState()
+            else:
+                # Re-enabling must not resurrect stale stick deflection.
+                self.state.gamepad_left = (0.0, 0.0)
+                self.state.gamepad_right = (0.0, 0.0)
 
     @property
     def sensitivity(self) -> float:
@@ -263,6 +270,11 @@ class KeymapEngine:
                     self.state.shooting_mode = not self.state.shooting_mode
                 elif suspend_key and key_norm == suspend_key:
                     self.state.shooting_mode = False
+            if self.observer is not None:
+                try:
+                    self.observer.on_key(key_norm, pressed)
+                except Exception:
+                    pass
         return self.enabled
 
     def on_mouse_button(self, button: str, pressed: bool) -> bool:
@@ -274,12 +286,34 @@ class KeymapEngine:
                 self.state.pressed_mouse.discard(btn)
             if pressed:
                 self._flip_toggles(btn)
+            if self.observer is not None:
+                try:
+                    self.observer.on_mouse_button(btn, pressed)
+                except Exception:
+                    pass
         return self.enabled
 
     def on_mouse_move(self, dx: float, dy: float) -> None:
         with self._lock:
             self.state.delta_x += dx
             self.state.delta_y += dy
+            if self.observer is not None:
+                try:
+                    self.observer.on_mouse_move(dx, dy)
+                except Exception:
+                    pass
+
+    # -- gamepad (XInput thread feeds these) --------------------------------
+    def on_gamepad_left_stick(self, x: float, y: float) -> None:
+        with self._lock:
+            self.state.gamepad_left = (float(x), float(y))
+
+    def on_gamepad_right_stick(self, x: float, y: float) -> None:
+        with self._lock:
+            self.state.gamepad_right = (float(x), float(y))
+
+    def on_gamepad_button(self, name: str, pressed: bool) -> bool:
+        return self.on_key(name, pressed)
 
     def on_wheel(self, direction: int) -> None:
         """direction: +1 wheel up, -1 wheel down -> tap bound buttons."""
@@ -287,6 +321,11 @@ class KeymapEngine:
         ctl = self.profile.button_for_key(key)
         if ctl is not None:
             self.injector.tap(ctl.x, ctl.y)
+        if self.observer is not None:
+            try:
+                self.observer.on_wheel(direction)
+            except Exception:
+                pass
 
     def _flip_toggles(self, key_norm: str) -> None:
         for ctl in self.profile.by_type("button"):
@@ -335,7 +374,11 @@ class KeymapEngine:
         stick = self.profile.joystick()
         if stick is None:
             return
-        vx, vy = joystick_vector(self.state.pressed_keys, stick.keys)
+        gx, gy = self.state.gamepad_left
+        if (gx * gx + gy * gy) ** 0.5 > 0.25:
+            vx, vy = gx, -gy  # stick up (+y) = forward = screen up (-y)
+        else:
+            vx, vy = joystick_vector(self.state.pressed_keys, stick.keys)
         if vx == 0.0 and vy == 0.0:
             if self._joystick_active:
                 self.injector.release_slot(SLOT_JOYSTICK)
@@ -395,6 +438,11 @@ class KeymapEngine:
             y_ratio = 1.0
         move_x = dx * self.sensitivity
         move_y = dy * self.sensitivity * y_ratio * sign_y
+        # Right stick: full tilt ~600 device px/s at sens=6 (per-tick add).
+        rsx, rsy = self.state.gamepad_right
+        if rsx or rsy:
+            move_x += rsx * self.sensitivity * 0.8
+            move_y += (-rsy) * self.sensitivity * y_ratio * 0.8 * sign_y
         if move_x == 0 and move_y == 0:
             return
         x, y = self._camera_xy

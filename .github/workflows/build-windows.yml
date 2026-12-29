@@ -57,17 +57,49 @@ jobs:
           }
           Get-ChildItem dist\ExtremeAppPlayer | Select-Object -First 10
 
-      - name: Smoke-launch the exe (must stay alive)
+      - name: Smoke-launch the exe (must show the real window)
         shell: pwsh
         run: |
+          # A windowed PyInstaller exe that crashes at import shows a
+          # fatal-error dialog and STAYS alive, so "process alive" is not
+          # enough - require an actual ExtremeAppPlayer window. (This is
+          # how a missing __init__ crashed v1.1/v1.2 builds silently.)
           $env:EXTREMEAPLAYER_HOME = "$env:RUNNER_TEMP\ExtremeSmoke"
           $proc = Start-Process "dist\ExtremeAppPlayer\ExtremeAppPlayer.exe" -PassThru
-          Start-Sleep -Seconds 10
-          if ($proc.HasExited) {
-            throw "ExtremeAppPlayer.exe exited during startup (code $($proc.ExitCode))"
+          $deadline = (Get-Date).AddSeconds(90)
+          $found = $false
+          while ((Get-Date) -lt $deadline) {
+            Start-Sleep -Seconds 3
+            $proc.Refresh()
+            if ($proc.HasExited) { break }
+            if ($proc.MainWindowTitle -eq "ExtremeAppPlayer") { $found = $true; break }
+          }
+          $proc.Refresh()
+          Write-Host "HasExited=$($proc.HasExited) MainWindowTitle='$($proc.MainWindowTitle)'"
+          if (-not $found) {
+            if (-not $proc.HasExited) { Stop-Process -Id $proc.Id -Force }
+            throw "ExtremeAppPlayer window never appeared (startup crash?)"
           }
           Stop-Process -Id $proc.Id -Force
-          echo "Smoke launch OK"
+          Write-Host "Smoke launch OK: main window appeared"
+
+      - name: Set up MSVC environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: amd64
+
+      - name: Compile ExtremeHypervisor checker (user-mode tool)
+        shell: pwsh
+        run: |
+          cl /EHsc driver\user-mode\extreme-hv-check.cpp /Fe:extreme-hv-check.exe
+          if ($LASTEXITCODE -ne 0) { throw "checker compile failed" }
+          .\extreme-hv-check.exe; echo "checker exit=$LASTEXITCODE (2 = driver not installed, expected on CI)"
+
+      - name: Upload checker artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ExtremeHypervisor-Checker
+          path: extreme-hv-check.exe
 
       - name: Find or install Inno Setup
         shell: pwsh

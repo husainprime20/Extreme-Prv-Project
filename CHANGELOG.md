@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.3.0 — S-tier features + ExtremeHypervisor kernel driver (M0)
+
+- **Multi-instance manager**: run several Androids at once (own ports
+  5554/5556/5558…, own data), clone/delete instances; extra windows get
+  keyboard input by window focus, Main keeps full keymapping/FPS.
+- **Controller support**: Xbox/XInput gamepad via a native polling
+  thread - left stick moves, right stick aims (always/drag modes),
+  buttons bind like keys (`GAMEPAD_*`) in any profile, and your .cfg
+  Gamepad binds now import to real bindings.
+- **Macro recorder/player**: record your exact input from the
+  Keymapping page and replay it (same pipeline, JSON files).
+- **FPS overlay**: click-through corner widget over the game window
+  with real measured FPS/ms (Customize page toggle).
+- **Screen rotate button** (Game Center) for portrait-style games.
+- **ExtremeHypervisor driver (M0)**: real WDM kernel driver in
+  `driver/` - capability probe (Intel VT-x/EPT, AMD-V/NPT detection,
+  per-core VMXON trial) with App integration (Setup → Check Extreme
+  driver) and a `extreme-hv-check.exe` CI artifact. Honest roadmap to
+  a full hypervisor in `driver/README.md` - M0 does not run guests yet;
+  WHPX remains the fast path today.
+- **Bug fix (found by hardening CI)**: v1.1/v1.2 crashed on startup
+  (uninitialized attribute). CI smoke test now requires the real
+  window, not just a live process.
+
 ## 1.2.0 — no-hypervisor mode, low-PC preset, your own Android, .cfg import
 
 - **Import your BlueStacks/MSI keymapping (.cfg)**: Keymapping page →

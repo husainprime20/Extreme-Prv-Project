@@ -1,0 +1,53 @@
+# ExtremeHypervisor — our own no-Hyper-V engine (roadmap + M0)
+
+Goal (your words): **a real kernel driver, no Hyper-V dependency, using
+CPU + GPU on all machines**, powering a professional AppPlayer.
+
+## Status: M0 shipped (capability probe) — NOT a hypervisor yet
+
+| Milestone | What | State |
+| --- | --- | --- |
+| **M0 — Probe** | Device + IOCTL, CPU vendor/VT-x/AMD-V/EPT/NPT detection, per-core VMXON trial | ✅ Code in `src/`, checker tool, app integration (Setup → Check driver) |
+| M1 — Minimal VM | VMCS/VMCB setup, EPT/NPT identity map, VM-entry of a trivial guest loop, exit handling for CPUID | ⬜ Design in `docs/ioctl-api.md` |
+| M2 — QEMU backend | Fork QEMU with an `extreme` accelerator speaking our IOCTLs (create VM/vCPU, map RAM, run loop, interrupt injection) — a Windows KVM | ⬜ |
+| M3 — Devices + GPU | Virtio devices stay in QEMU userspace; GPU = gfxstream host rendering (same model the official emulator uses — **no VFIO passthrough needed**) | ⬜ (design) |
+| M4 — Ship it | EV code-signing cert + WHQL attestation, installer service, crash-safe VM teardown | ⬜ ($$$ + weeks of Microsoft paperwork) |
+
+**Why not just "write the driver" in one session?** A production
+type-2 hypervisor is a person-months kernel project (VMX/SVM lifecycle,
+EPT-violation handling, APICv, TLB shootdown, per-vCPU kernel threads
+blocked in VMX-root mode, crash recovery), it cannot be compiled or
+tested without Windows + WDK + a test machine, and Windows simply will
+not load it for end users without WHQL signing. Anyone who hands you a
+"complete custom hypervisor" from a chat sandbox is handing you
+untested, unloadable code. M0 above is real, structured, and is the
+correct first milestone — the ioctl surface in `docs/ioctl-api.md` is
+designed so M1/M2 don't change the app.
+
+## What M0 does today
+
+- `\Device\ExtremeHypervisor` + `\\.\ExtremeHypervisor`, IOCTL `0x222000` (`EXTREME_GET_CAPS`)
+- Intel: VT-x/EPT (2 MB)/unrestricted-guest detection from MSRs + CPUID, then a **per-core VMXON trial** (via `KeGenericCallDpc`, CR4.VMXE save/restore) reporting success/fail masks
+- AMD: SVM + nested-paging (NPT) detection
+- Known M0 limits: masks track CPU 0–31; caps re-probed per IOCTL; no guest execution
+
+## Try it (Windows dev machine only)
+
+1. Install Visual Studio 2022 + the **Windows Driver Kit**.
+2. `src\ExtremeHypervisor.c` in a new Empty (WDM, x64) driver project → Build.
+3. `build-driver.bat` prints the test-signing load steps (dev only!).
+4. Run `extreme-hv-check.exe` (CI builds it) or ExtremeAppPlayer →
+   Setup & System → **Check Extreme driver**.
+
+## Performance truth table (unchanged by M0–M2 honesty)
+
+- **Today, fastest real option:** WHPX with Memory Integrity OFF.
+- **TCG:** no hypervisor at all, software CPU — slow (see v1.2).
+- **ExtremeHypervisor at M2+:** comparable to WHPX on the same CPU
+  (the guest executes on bare VT-x/AMD-V either way) — the win is
+  owning the stack (no Hyper-V/VBS tax, our scheduling/tuning),
+  not magic beyond hardware virtualization speed.
+
+The GPU side never needed a driver: gfxstream renders on the host GPU
+from QEMU userspace (that's how M2 gets "CPU + GPU using" on all
+machines, Intel/AMD/NVIDIA alike, drivers permitting).
