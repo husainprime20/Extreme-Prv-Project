@@ -25,7 +25,8 @@ echo   - Virtualization / VT-x ........ ON
 echo   - Secure Boot .................. OFF  (required for test-signing)
 echo.
 choice /M "Continue"
-if errorlevel 2 exit /b 0
+if errorlevel 2 (echo Cancelled - nothing was changed. & pause & exit /b 0)
+echo You pressed Y - continuing...
 
 set "VSWHERE=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
 if not exist "%VSWHERE%" (
