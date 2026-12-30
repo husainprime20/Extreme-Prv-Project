@@ -37,10 +37,13 @@ static UINT32 ExtremeDetectVendor(void)
 {
     int regs[4] = {0, 0, 0, 0};
     __cpuid(regs, 0);
-    /* regs[1]=EBX, regs[2]=ECX, regs[3]=EDX hold the vendor string */
-    if (regs[1] == 'uneG' && regs[2] == 'Ieni' && regs[3] == 'letn')
+    /* CPUID.0 returns the vendor string as EBX, EDX, ECX (NOT
+       EBX, ECX, EDX): regs[1]=EBX, regs[2]=ECX (last 4 chars),
+       regs[3]=EDX (middle 4 chars). Getting this wrong makes
+       every CPU report as unknown (seen on a real machine). */
+    if (regs[1] == 'uneG' && regs[3] == 'Ieni' && regs[2] == 'letn')
         return EXTREME_VENDOR_INTEL;   /* "GenuineIntel" */
-    if (regs[1] == 'htuA' && regs[2] == 'itne' && regs[3] == 'DMAc')
+    if (regs[1] == 'htuA' && regs[3] == 'itne' && regs[2] == 'DMAc')
         return EXTREME_VENDOR_AMD;     /* "AuthenticAMD" */
     return EXTREME_VENDOR_UNKNOWN;
 }

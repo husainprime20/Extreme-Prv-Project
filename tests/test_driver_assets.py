@@ -148,6 +148,10 @@ def test_driver_source_vendor_constants_and_header_independence():
     src = (DRIVER / "src" / "ExtremeHypervisor.c").read_text(encoding="utf-8")
     assert "'letn'" in src and "'letna'" not in src
     assert "'htuA'" in src and "'DMAc'" in src
+    # CPUID.0 vendor order is EBX, EDX, ECX - swapping ECX/EDX made
+    # the first real run report vendor=unknown (flags=0).
+    assert "regs[3] == 'Ieni'" in src and "regs[2] == 'letn'" in src
+    assert "regs[2] == 'Ieni'" not in src
     assert "MAX_QUAD" not in src and "MAX_LARGE_INTEGER" not in src
     assert "highestAddr.QuadPart" in src
     assert "KeGenericCallDpc(PKDEFERRED_ROUTINE Routine, PVOID Context)" in src
