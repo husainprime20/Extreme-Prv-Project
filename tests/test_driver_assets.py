@@ -58,6 +58,16 @@ def test_dev_scripts_and_guide_exist():
     assert "testsigning on" in bat
 
 
+def test_dev_bat_has_no_block_breaking_parens():
+    # Regression (user report): an echo inside a parenthesized if-block
+    # containing "(WDK)" closed the block early -> cmd.exe died with
+    # "not was unexpected at this time" right after "VS found:".
+    bat = (DRIVER / "dev-test-driver.bat").read_text(encoding="utf-8", errors="ignore")
+    assert "(WDK)" not in bat
+    # WDK probe must filter dir stdout ("File Not Found" is not a path).
+    assert 'findstr /I /C:"ntddk.h"' in bat
+
+
 def test_intel_probe_checks_cpuid_before_vmx_msrs():
     src = (DRIVER / "src" / "ExtremeHypervisor.c").read_text(encoding="utf-8")
     probe = src.split("ExtremeProbeIntelCaps")[1].split("ExtremeProbeAmdCaps")[0]

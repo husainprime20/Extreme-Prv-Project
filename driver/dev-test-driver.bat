@@ -42,9 +42,9 @@ if "%VS%"=="" (
 echo VS found: %VS%
 
 set "FOUND_WDK="
-for /f "delims=" %%f in ('dir /b /s "%ProgramFiles(x86)%\Windows Kits\10\Include\ntddk.h" 2^>nul') do set "FOUND_WDK=%%f"
+for /f "delims=" %%f in ('dir /b /s "%ProgramFiles(x86)%\Windows Kits\10\Include\ntddk.h" 2^>nul ^| findstr /I /C:"ntddk.h"') do set "FOUND_WDK=%%f"
 if "%FOUND_WDK%"=="" (
-    echo [ERROR] Windows Driver Kit (WDK) not found - ntddk.h missing.
+    echo [ERROR] Windows Driver Kit not found - ntddk.h missing.
     echo Download it from:
     echo   https://learn.microsoft.com/windows-hardware/drivers/download-the-wdk
     echo Pick the WDK that matches your Visual Studio 2022 version, install, re-run.
