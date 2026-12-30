@@ -39,16 +39,19 @@ static UINT32 ExtremeProbeIntelCaps(void)
 {
     UINT32 flags = 0;
     int regs[4] = {0, 0, 0, 0};
-    const UINT64 vmxBasic = __readmsr(0x480);            /* IA32_VMX_BASIC */
-    const UINT64 pinBased = __readmsr(0x481);            /* IA32_VMX_PINBASED_CTLS */
-    const UINT64 procBased = __readmsr(0x482);           /* IA32_VMX_PROCBASED_CTLS */
-    const UINT64 secondary = __readmsr(0x48B);           /* IA32_VMX_PROCBASED_CTLS2 */
-    const UINT64 featureControl = __readmsr(0x3A);       /* IA32_FEATURE_CONTROL */
-    (void)pinBased;
+    UINT64 vmxBasic, procBased, secondary;
 
+    /* CPUID FIRST: reading VMX MSRs on a CPU without VT-x (or with it
+       disabled in BIOS) raises #GP -> bugcheck. Never touch 0x480-0x48C
+       until ECX.VMX is confirmed. (i7-2600 class CPUs: VMX present.) */
     __cpuid(regs, 1);
-    if (regs[2] & 0x20) flags |= EXTREME_FLAG_VMX_SUPPORTED;      /* ECX.VMX */
+    if (!(regs[2] & 0x20)) return 0;                      /* ECX.VMX clear */
+    flags |= EXTREME_FLAG_VMX_SUPPORTED;
     if (regs[2] & 0x80000000u) { /* hypervisor present bit (informational) */ }
+
+    vmxBasic = __readmsr(0x480);                         /* IA32_VMX_BASIC */
+    procBased = __readmsr(0x482);                        /* IA32_VMX_PROCBASED_CTLS */
+    secondary = __readmsr(0x48B);                        /* IA32_VMX_PROCBASED_CTLS2 */
 
     /* EPT: IA32_VMX_EPT_VPID_CAP (0x48C) bit 0 = execute-only promotion etc;
        bit 6 = 2MB pages. Require the MSR readable + VMX basic sane. */
@@ -58,7 +61,6 @@ static UINT32 ExtremeProbeIntelCaps(void)
     }
     if (procBased & 0x00800000u) flags |= EXTREME_FLAG_UNRESTRICTED_GUEST;
     if (secondary & 0x00000002u) { /* enable_rdtscp announce-capable */ }
-    (void)featureControl;
     return flags;
 }
 

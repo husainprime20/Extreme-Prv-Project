@@ -33,11 +33,17 @@ designed so M1/M2 don't change the app.
 
 ## Try it (Windows dev machine only)
 
-1. Install Visual Studio 2022 + the **Windows Driver Kit**.
-2. `src\ExtremeHypervisor.c` in a new Empty (WDM, x64) driver project → Build.
-3. `build-driver.bat` prints the test-signing load steps (dev only!).
-4. Run `extreme-hv-check.exe` (CI builds it) or ExtremeAppPlayer →
-   Setup & System → **Check Extreme driver**.
+**One-click (recommended):** `BUILD-ON-YOUR-PC.md` is a click-by-click
+guide; `dev-test-driver.bat` (as administrator) finds VS + WDK, builds
+`ExtremeHypervisor.sln/.vcxproj`, test-signs (`dev-sign.ps1`), enables
+test-signing, loads the driver, and runs the checker.
+`dev-remove-driver.bat` cleans everything up afterwards.
+
+Manual route: open `ExtremeHypervisor.sln` in Visual Studio 2022
+(with the **Windows Driver Kit** installed), build Release | x64 →
+`x64\Release\ExtremeHypervisor.sys`, then follow `build-driver.bat`.
+Run `extreme-hv-check.exe` (CI builds it, or the dev script builds it)
+or ExtremeAppPlayer → Setup & System → **Check Extreme driver**.
 
 ## Performance truth table (unchanged by M0–M2 honesty)
 

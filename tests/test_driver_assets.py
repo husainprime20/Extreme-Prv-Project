@@ -1,0 +1,83 @@
+"""Guard rails for the shipped driver build assets (v1.3 follow-up).
+
+The M0 driver can't be compiled in this sandbox (no Windows/WDK), so
+these tests pin the things that CAN be verified anywhere: the VS
+project is well-formed XML referencing the right source + WDM toolset,
+the solution references the project GUID, the dev scripts exist, and
+the C source keeps its CPUID-before-MSR safety ordering.
+"""
+import sys
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+ROOT = Path(__file__).resolve().parents[1]
+DRIVER = ROOT / "driver"
+NS = "{http://schemas.microsoft.com/developer/msbuild/2003}"
+
+
+def test_vcxproj_is_valid_wdm_driver_project():
+    tree = ET.parse(DRIVER / "ExtremeHypervisor.vcxproj")
+    root = tree.getroot()
+    text = (DRIVER / "ExtremeHypervisor.vcxproj").read_text(encoding="utf-8")
+
+    toolsets = {el.text for el in root.iter(f"{NS}PlatformToolset")}
+    assert "WindowsKernelModeDriver10.0" in toolsets
+
+    compiles = {
+        el.get("Include") for el in root.iter(f"{NS}ClCompile")
+    }
+    assert r"src\ExtremeHypervisor.c" in compiles
+
+    assert "<DriverType>WDM</DriverType>" in text
+    assert "<ConfigurationType>Driver</ConfigurationType>" in text
+
+
+def test_solution_references_project_guid():
+    vcx = (DRIVER / "ExtremeHypervisor.vcxproj").read_text(encoding="utf-8")
+    sln = (DRIVER / "ExtremeHypervisor.sln").read_text(encoding="utf-8")
+    guid = vcx.split("<ProjectGuid>")[1].split("</ProjectGuid>")[0]
+    assert guid in sln
+    assert "ExtremeHypervisor.vcxproj" in sln
+
+
+def test_dev_scripts_and_guide_exist():
+    for name in (
+        "dev-test-driver.bat",
+        "dev-remove-driver.bat",
+        "dev-sign.ps1",
+        "BUILD-ON-YOUR-PC.md",
+    ):
+        assert (DRIVER / name).is_file(), name
+    bat = (DRIVER / "dev-test-driver.bat").read_text(encoding="utf-8", errors="ignore")
+    # The orchestrator must build via the shipped project + sign + load.
+    assert "ExtremeHypervisor.vcxproj" in bat
+    assert "dev-sign.ps1" in bat
+    assert "sc create ExtremeHypervisor" in bat
+    assert "testsigning on" in bat
+
+
+def test_intel_probe_checks_cpuid_before_vmx_msrs():
+    src = (DRIVER / "src" / "ExtremeHypervisor.c").read_text(encoding="utf-8")
+    probe = src.split("ExtremeProbeIntelCaps")[1].split("ExtremeProbeAmdCaps")[0]
+    # Safety: the VMX-present CPUID bit must gate ALL VMX MSR reads,
+    # otherwise __readmsr faults the kernel (bugcheck) on CPUs without
+    # VT-x or with it disabled in BIOS.
+    cpuid_at = probe.index("__cpuid(regs, 1)")
+    guard_at = probe.index("if (!(regs[2] & 0x20)) return 0;")
+    msr_at = probe.index("__readmsr(0x480)")
+    assert cpuid_at < guard_at < msr_at
+
+
+def test_guide_covers_the_essentials():
+    guide = (DRIVER / "BUILD-ON-YOUR-PC.md").read_text(encoding="utf-8")
+    for needle in (
+        "Windows Driver Kit",
+        "Secure Boot",
+        "dev-test-driver.bat",
+        "dev-remove-driver.bat",
+        "vmxon_trial_all_ok",
+        "Troubleshooting",
+    ):
+        assert needle in guide, needle

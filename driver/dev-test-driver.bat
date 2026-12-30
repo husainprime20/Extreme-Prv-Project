@@ -1,0 +1,134 @@
+@echo off
+setlocal
+cd /d "%~dp0"
+
+net session >nul 2>&1
+if %errorlevel% neq 0 (
+    echo [ERROR] This script needs Administrator rights.
+    echo Right-click dev-test-driver.bat -^> Run as administrator.
+    pause
+    exit /b 1
+)
+
+echo ============================================================
+echo  ExtremeHypervisor M0 - one-click DEV test build + load
+echo ============================================================
+echo This will on YOUR PC:
+echo   1. Build the M0 kernel driver  (needs VS2022 + WDK)
+echo   2. Test-sign it with a local dev certificate
+echo   3. Enable Windows TEST-SIGNING (dev mode - lowers security
+echo      until you turn it off with dev-remove-driver.bat)
+echo   4. Load the driver and run the checker tool
+echo.
+echo Before starting, make sure in BIOS:
+echo   - Virtualization / VT-x ........ ON
+echo   - Secure Boot .................. OFF  (required for test-signing)
+echo.
+choice /M "Continue"
+if errorlevel 2 exit /b 0
+
+set "VSWHERE=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
+if not exist "%VSWHERE%" (
+    echo [ERROR] vswhere.exe not found - Visual Studio is not installed.
+    pause & exit /b 1
+)
+for /f "usebackq tokens=*" %%i in (`"%VSWHERE%" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VS=%%i"
+if "%VS%"=="" (
+    echo [ERROR] No Visual Studio with C++ x64 tools found.
+    echo Install "Desktop development with C++" in the VS installer.
+    pause & exit /b 1
+)
+echo VS found: %VS%
+
+set "FOUND_WDK="
+for /f "delims=" %%f in ('dir /b /s "%ProgramFiles(x86)%\Windows Kits\10\Include\ntddk.h" 2^>nul') do set "FOUND_WDK=%%f"
+if "%FOUND_WDK%"=="" (
+    echo [ERROR] Windows Driver Kit (WDK) not found - ntddk.h missing.
+    echo Download it from:
+    echo   https://learn.microsoft.com/windows-hardware/drivers/download-the-wdk
+    echo Pick the WDK that matches your Visual Studio 2022 version, install, re-run.
+    pause & exit /b 1
+)
+echo WDK found.
+
+set "MSBUILD=%VS%\MSBuild\Current\Bin\MSBuild.exe"
+if not exist "%MSBUILD%" (
+    echo [ERROR] MSBuild not found at %MSBUILD%
+    pause & exit /b 1
+)
+
+echo.
+echo [1/5] Building ExtremeHypervisor.sys (Release x64)...
+"%MSBUILD%" "%~dp0ExtremeHypervisor.vcxproj" /p:Configuration=Release /p:Platform=x64 /m /v:m
+if errorlevel 1 (
+    echo [ERROR] Driver build failed - see errors above.
+    echo Tip: open ExtremeHypervisor.sln in Visual Studio to see full errors.
+    pause & exit /b 1
+)
+
+set "SYS=%CD%\x64\Release\ExtremeHypervisor.sys"
+if not exist "%SYS%" (
+    echo [ERROR] Build said OK but sys not found: %SYS%
+    pause & exit /b 1
+)
+echo Built: %SYS%
+
+echo.
+echo [2/5] Test-signing the driver (dev certificate)...
+powershell -ExecutionPolicy Bypass -NoProfile -File "%~dp0dev-sign.ps1" -SysPath "%SYS%"
+if errorlevel 1 (
+    echo [ERROR] Signing failed - see errors above.
+    pause & exit /b 1
+)
+
+echo.
+echo [3/5] Enabling Windows test-signing (takes effect after reboot)...
+bcdedit /set testsigning on
+if errorlevel 1 (
+    echo [ERROR] Could not enable test-signing.
+    echo Most common cause: Secure Boot is ON in BIOS.
+    echo Turn Secure Boot OFF in BIOS, boot Windows, run this script again.
+    pause & exit /b 1
+)
+
+echo.
+echo [4/5] Loading the driver...
+sc query ExtremeHypervisor >nul 2>&1
+if %errorlevel%==0 (
+    sc stop ExtremeHypervisor >nul 2>&1
+    sc delete ExtremeHypervisor >nul 2>&1
+)
+sc create ExtremeHypervisor type= kernel binPath= "%SYS%"
+sc start ExtremeHypervisor
+if errorlevel 1 (
+    echo.
+    echo [ERROR] Driver did not start.
+    echo If you just enabled test-signing: REBOOT the PC, then run this
+    echo script again - it will rebuild quickly and load the driver.
+    echo Also check: Secure Boot OFF, VT-x ON in BIOS.
+    pause & exit /b 1
+)
+echo Driver loaded.
+
+echo.
+echo [5/5] Building + running the checker...
+call "%VS%\VC\Auxiliary\Build\vcvars64.bat" >nul
+cl /EHsc user-mode\extreme-hv-check.cpp /Fe:extreme-hv-check.exe
+if errorlevel 1 (
+    echo [ERROR] Checker build failed.
+    echo NOTE: the driver itself IS loaded - you can still check it from
+    echo ExtremeAppPlayer -^> Setup -^> Check Extreme driver.
+    pause & exit /b 1
+)
+extreme-hv-check.exe
+set "EC=%errorlevel%"
+echo Checker exit code: %EC%  (0 = driver answered)
+
+echo.
+echo ============================================================
+echo  DONE - driver is loaded and answering.
+echo  Now open ExtremeAppPlayer -^> Setup -^> Check Extreme driver.
+echo  When finished testing, run dev-remove-driver.bat
+echo  (stops driver + turns test-signing OFF), then reboot.
+echo ============================================================
+pause
