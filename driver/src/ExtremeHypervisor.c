@@ -25,7 +25,7 @@
 #ifndef NTKERNELAPI
 #define NTKERNELAPI
 #endif
-NTKERNELAPI VOID KeGenericCallDpc(PKDEFERRED_ROUTINE Routine);
+NTKERNELAPI VOID KeGenericCallDpc(PKDEFERRED_ROUTINE Routine, PVOID Context);
 NTKERNELAPI VOID KeSignalCallDpcSynchronize(VOID);
 NTKERNELAPI VOID KeSignalCallDpcDone(VOID);
 
@@ -162,11 +162,10 @@ static EXTREME_CAPS ExtremeCollectCaps(void)
         caps.Flags |= ExtremeProbeIntelCaps();
         if (caps.Flags & EXTREME_FLAG_VMX_SUPPORTED) {
             EXTREME_VMX_TRIAL_CONTEXT ctx;
-            KDPC dpc;
             RtlZeroMemory(&ctx, sizeof(ctx));
-            KeInitializeDpc(&dpc, ExtremeVmxTrialDpc, &ctx);
-            /* KeGenericCallDpc runs the routine on every processor. */
-            KeGenericCallDpc(&dpc);
+            /* KeGenericCallDpc runs the routine (with our context) on
+               every processor, then blocks until all have finished. */
+            KeGenericCallDpc(ExtremeVmxTrialDpc, &ctx);
             /* Mandatory pair: without these the next KeGenericCallDpc
                (or system DPC quiescing) can deadlock. */
             KeSignalCallDpcSynchronize();

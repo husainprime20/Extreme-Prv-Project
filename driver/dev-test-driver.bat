@@ -96,15 +96,22 @@ echo NuGet MSBuild also needs the VSIX-registered toolset. Last resort:
 echo compiling directly with cl/link against the restored packages...
 call "%VS%\VC\Auxiliary\Build\vcvarsall.bat" x64 >nul 2>&1
 set "KITS=%ProgramFiles(x86)%\Windows Kits\10"
-set "KITS10=%KITS%\Include\10.0.26100.0"
-set "KITLIB=%KITS%\Lib\10.0.26100.0\km\x64"
-set "SDKINC=%KITS10%"
-if exist "%KITS10%\km\ntddk.h" goto :have_wdk
-set "KITS10=%CD%\packages\Microsoft.Windows.WDK.x64.10.0.26100.6584\c\Include\10.0.26100.0"
-set "KITLIB=%CD%\packages\Microsoft.Windows.WDK.x64.10.0.26100.6584\c\lib\km\x64"
-set "SDKINC=%CD%\packages\Microsoft.Windows.SDK.CPP.10.0.26100.6584\c\Include\10.0.26100.0"
-:have_wdk
-if not exist "%KITS10%\km\ntddk.h" (echo [ERROR] WDK headers not found - check WDK install and packages folder & pause & exit /b 1)
+set "KITS10="
+set "KITLIB="
+set "SDKINC="
+if exist "%KITS%\Include\10.0.26100.0\km\ntddk.h" set "KITS10=%KITS%\Include\10.0.26100.0"
+if not defined KITS10 if exist "%CD%\packages\Microsoft.Windows.WDK.x64.10.0.26100.6584\c\Include\10.0.26100.0\km\ntddk.h" set "KITS10=%CD%\packages\Microsoft.Windows.WDK.x64.10.0.26100.6584\c\Include\10.0.26100.0"
+if exist "%KITS%\Lib\10.0.26100.0\km\x64\ntoskrnl.lib" set "KITLIB=%KITS%\Lib\10.0.26100.0\km\x64"
+if not defined KITLIB if exist "%CD%\packages\Microsoft.Windows.WDK.x64.10.0.26100.6584\c\lib\10.0.26100.0\km\x64\ntoskrnl.lib" set "KITLIB=%CD%\packages\Microsoft.Windows.WDK.x64.10.0.26100.6584\c\lib\10.0.26100.0\km\x64"
+if not defined KITLIB if exist "%CD%\packages\Microsoft.Windows.WDK.x64.10.0.26100.6584\c\lib\km\x64\ntoskrnl.lib" set "KITLIB=%CD%\packages\Microsoft.Windows.WDK.x64.10.0.26100.6584\c\lib\km\x64"
+if exist "%KITS%\Include\10.0.26100.0\ucrt" set "SDKINC=%KITS%\Include\10.0.26100.0"
+if not defined SDKINC if exist "%CD%\packages\Microsoft.Windows.SDK.CPP.10.0.26100.6584\c\Include\10.0.26100.0\ucrt" set "SDKINC=%CD%\packages\Microsoft.Windows.SDK.CPP.10.0.26100.6584\c\Include\10.0.26100.0"
+if not defined KITS10 (echo [ERROR] WDK headers not found in install or packages & pause & exit /b 1)
+if not defined KITLIB (echo [ERROR] WDK libs not found in install or packages & pause & exit /b 1)
+if not defined SDKINC (echo [ERROR] SDK headers not found in install or packages & pause & exit /b 1)
+echo WDK headers: %KITS10%
+echo WDK libs: %KITLIB%
+echo SDK headers: %SDKINC%
 if not exist "%CD%\x64\Release\obj-nuget-cl" mkdir "%CD%\x64\Release\obj-nuget-cl"
 cl /nologo /c /kernel /GS- /Gs9999999 /W3 /WX- /O2 /D_WIN64 /D_AMD64_ /DAMD64 /D_NT_TARGET_VERSION=0xA000010 /DNTDDI_VERSION=0x0A000008 /DPOOL_NX_OPTIN=1 /I"%KITS10%\km" /I"%KITS10%\shared" /I"%SDKINC%\shared" /I"%SDKINC%\ucrt" /I"%SDKINC%\um" /Fo"%CD%\x64\Release\obj-nuget-cl\ExtremeHypervisor.obj" "%CD%\src\ExtremeHypervisor.c"
 if errorlevel 1 (echo [ERROR] cl compile failed - see errors above & pause & exit /b 1)

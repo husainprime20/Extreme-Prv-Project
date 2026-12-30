@@ -115,6 +115,7 @@ def test_nuget_fallback_project_and_packages():
     assert "vcvarsall.bat" in bat
     assert "/kernel" in bat and "DRIVER:WDM" in bat
     assert "direct_build" in bat
+    assert "c\\lib\\10.0.26100.0\\km\\x64" in bat  # NuGet lib layout probe
 
 
 def test_driver_source_vendor_constants_and_header_independence():
@@ -130,7 +131,9 @@ def test_driver_source_vendor_constants_and_header_independence():
     assert "'htuA'" in src and "'DMAc'" in src
     assert "MAX_QUAD" not in src and "MAX_LARGE_INTEGER" not in src
     assert "highestAddr.QuadPart" in src
-    assert "KeGenericCallDpc(PKDEFERRED_ROUTINE" in src
+    assert "KeGenericCallDpc(PKDEFERRED_ROUTINE Routine, PVOID Context)" in src
+    assert "KeGenericCallDpc(ExtremeVmxTrialDpc, &ctx)" in src
+    assert "KeInitializeDpc(&dpc" not in src  # wrong API usage (crash bug)
 
 
 def test_intel_probe_checks_cpuid_before_vmx_msrs():
