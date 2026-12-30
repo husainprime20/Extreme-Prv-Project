@@ -115,7 +115,7 @@ You can also see the same result inside the app:
 | Symptom | Cause → fix |
 |---|---|
 | Script: "WDK not found" | Install the WDK (Step 1), matching your VS2022 version |
-| Build error: toolset `WindowsKernelModeDriver10.0` missing | VS/WDK version mismatch — update VS (Visual Studio Installer) or install matching WDK |
+| Build error: error MSB8020 toolset not found | Open the .sln in VS → right-click solution → **Retarget solution** → Build once — VS will pick your installed WDK. If nothing is offered: version mismatch — update VS via Visual Studio Installer, or install the WDK matching your VS2022 version |
 | "Could not enable test-signing" | Secure Boot is ON → disable it in BIOS, reboot, retry |
 | Driver won't start (first run) | Test-signing needs a reboot → reboot, run the script again |
 | Checker: `not_running` | Driver service not started — re-run script as admin; check `sc query ExtremeHypervisor` |

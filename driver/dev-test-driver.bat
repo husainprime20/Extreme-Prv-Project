@@ -63,7 +63,12 @@ echo [1/5] Building ExtremeHypervisor.sys (Release x64)...
 "%MSBUILD%" "%~dp0ExtremeHypervisor.vcxproj" /p:Configuration=Release /p:Platform=x64 /m /v:m
 if errorlevel 1 (
     echo [ERROR] Driver build failed - see errors above.
-    echo Tip: open ExtremeHypervisor.sln in Visual Studio to see full errors.
+    echo If you see error MSB8020 about Platform Toolset: your WDK version
+    echo does not match your Visual Studio version. Fix:
+    echo   1. Open ExtremeHypervisor.sln in Visual Studio
+    echo   2. Right-click the solution -^> Retarget solution -^> OK
+    echo   3. Build once in VS, then re-run this script
+    echo Or install the WDK that matches your VS2022 version and re-run.
     pause & exit /b 1
 )
 
