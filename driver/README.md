@@ -7,7 +7,7 @@ CPU + GPU on all machines**, powering a professional AppPlayer.
 
 | Milestone | What | State |
 | --- | --- | --- |
-| **M0 — Probe** | Device + IOCTL, CPU vendor/VT-x/AMD-V/EPT/NPT detection, per-core VMXON trial | ✅ Code in `src/`, checker tool, app integration (Setup → Check driver) |
+| **M0 — Probe** | Device + IOCTL, CPU vendor/VT-x/AMD-V/EPT/NPT detection, per-core VMXON trial | ✅ Code in `src/`, checker tool, app integration (Setup → Check driver). **Verified on real hardware (Dec 2026): Intel i7-2600-class, VMXON succeeded on all 8 threads, no freeze (affinity-pinned inline trial).** |
 | M1 — Minimal VM | VMCS/VMCB setup, EPT/NPT identity map, VM-entry of a trivial guest loop, exit handling for CPUID | ⬜ Design in `docs/ioctl-api.md` |
 | M2 — QEMU backend | Fork QEMU with an `extreme` accelerator speaking our IOCTLs (create VM/vCPU, map RAM, run loop, interrupt injection) — a Windows KVM | ⬜ |
 | M3 — Devices + GPU | Virtio devices stay in QEMU userspace; GPU = gfxstream host rendering (same model the official emulator uses — **no VFIO passthrough needed**) | ⬜ (design) |

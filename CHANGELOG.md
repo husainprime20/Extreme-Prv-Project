@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- **ExtremeHypervisor M0 verified on real hardware** (i7-2600-class,
+  Dec 2026): driver builds/signs/loads via `driver/dev-test-driver.bat`
+  and VMXON succeeds on all 8 threads. Bring-up fixes along the way:
+  NuGet-WDK + direct `cl/link` build fallbacks (machine toolset
+  registration not required), self-elevation via integrity check,
+  certificate-store ACL repair in `dev-sign.ps1`, CPUID.0 vendor
+  register order (EBX, EDX, ECX), and the VMXON trial rewritten from
+  generic-DPCs to an affinity-pinned inline loop (the DPC design
+  froze the machine).
+
 ## 1.3.0 — S-tier features + ExtremeHypervisor kernel driver (M0)
 
 - **Multi-instance manager**: run several Androids at once (own ports
