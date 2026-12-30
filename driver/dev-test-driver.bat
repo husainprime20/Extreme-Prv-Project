@@ -75,7 +75,8 @@ if exist "%VS%\Common7\IDE\CommonExtensions\Microsoft\NuGet\nuget.exe" set "NUGE
 if not defined NUGET for /f "delims=" %%n in ('where nuget.exe 2^>nul') do if not defined NUGET set "NUGET=%%n"
 if not defined NUGET (
     echo Downloading nuget.exe...
-    powershell -NoProfile -Command "Invoke-WebRequest https://dist.nuget.org/win-x86-commandline/v6/latest/nuget.exe -OutFile '%~dp0nuget.exe'"
+    powershell -NoProfile -Command "[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; Invoke-WebRequest -UseBasicParsing https://dist.nuget.org/win-x86-commandline/latest/nuget.exe -OutFile '%~dp0nuget.exe'"
+    if not exist "%~dp0nuget.exe" curl.exe -L -o "%~dp0nuget.exe" https://dist.nuget.org/win-x86-commandline/latest/nuget.exe
     if exist "%~dp0nuget.exe" set "NUGET=%~dp0nuget.exe"
 )
 if not defined NUGET (echo [ERROR] nuget.exe not available and download failed. & pause & exit /b 1)

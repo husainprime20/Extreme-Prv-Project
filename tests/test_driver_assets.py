@@ -104,6 +104,11 @@ def test_nuget_fallback_project_and_packages():
     bat = (DRIVER / "dev-test-driver.bat").read_text(encoding="utf-8", errors="ignore")
     assert "ExtremeHypervisor.NuGet.vcxproj" in bat
     assert "restore" in bat and "packages.config" in bat
+    # Regression: the nuget.exe bootstrap URL must be the real dist.nuget.org
+    # "latest" path - "/v6/latest/" returns BlobNotFound (seen on user PC).
+    assert "dist.nuget.org/win-x86-commandline/latest/nuget.exe" in bat
+    assert "v6/latest" not in bat
+    assert "curl.exe" in bat  # fallback downloader if PowerShell fails
 
 
 def test_intel_probe_checks_cpuid_before_vmx_msrs():
