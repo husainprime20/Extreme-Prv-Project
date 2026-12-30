@@ -19,6 +19,16 @@
 
 #include "ExtremeHypervisor.h"
 
+/* Fallback prototypes: some 26100 header flows do not declare the
+   KeGenericCallDpc trio (observed on a real machine's cl compile).
+   Identical redeclarations are legal C, so these are safe either way. */
+#ifndef NTKERNELAPI
+#define NTKERNELAPI
+#endif
+NTKERNELAPI VOID KeGenericCallDpc(PKDEFERRED_ROUTINE Routine);
+NTKERNELAPI VOID KeSignalCallDpcSynchronize(VOID);
+NTKERNELAPI VOID KeSignalCallDpcDone(VOID);
+
 /* ------------------------------------------------------------------ */
 /* CPU feature detection                                              */
 /* ------------------------------------------------------------------ */
@@ -104,7 +114,10 @@ static void ExtremeVmxTrialDpc(
     /* Enable VMX in CR4 (bit 13), then try VMXON on a zeroed region
        whose revision ID matches IA32_VMX_BASIC[30:0]. */
     {
-        PVOID region = MmAllocateContiguousMemory(PAGE_SIZE, MAX_QUAD);
+        PHYSICAL_ADDRESS highestAddr;
+        PVOID region;
+        highestAddr.QuadPart = (ULONGLONG)-1; /* no upper bound */
+        region = MmAllocateContiguousMemory(PAGE_SIZE, highestAddr);
         UINT64 phys;
         UINT32 vmxBasicLo;
         UINT64 oldCr4;

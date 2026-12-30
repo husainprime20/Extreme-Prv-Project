@@ -117,15 +117,20 @@ def test_nuget_fallback_project_and_packages():
     assert "direct_build" in bat
 
 
-def test_driver_source_vendor_constants_and_maxquad():
-    # Regression from the first real cl compile (user PC): 'letna' was a
+def test_driver_source_vendor_constants_and_header_independence():
+    # Regressions from the first real cl compile (user PC): 'letna' was a
     # 5-character constant (C2015), the AuthenticAMD constants were in the
-    # wrong registers/order, and MAX_LARGE_INTEGER is not defined by the
-    # kernel headers (MAX_QUAD is the canonical sentinel).
+    # wrong registers/order, and neither MAX_LARGE_INTEGER nor MAX_QUAD is
+    # defined by the 26100 headers in the direct cl/link flow - so the
+    # source builds its PHYSICAL_ADDRESS explicitly and carries fallback
+    # prototypes for the KeGenericCallDpc trio (legal identical
+    # redeclarations if the headers do declare them).
     src = (DRIVER / "src" / "ExtremeHypervisor.c").read_text(encoding="utf-8")
     assert "'letn'" in src and "'letna'" not in src
     assert "'htuA'" in src and "'DMAc'" in src
-    assert "MAX_QUAD" in src and "MAX_LARGE_INTEGER" not in src
+    assert "MAX_QUAD" not in src and "MAX_LARGE_INTEGER" not in src
+    assert "highestAddr.QuadPart" in src
+    assert "KeGenericCallDpc(PKDEFERRED_ROUTINE" in src
 
 
 def test_intel_probe_checks_cpuid_before_vmx_msrs():
