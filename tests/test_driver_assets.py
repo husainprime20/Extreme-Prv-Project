@@ -162,6 +162,7 @@ def test_driver_source_vendor_constants_and_header_independence():
     assert "KeSetSystemAffinityThread" in src
     assert "ExtremeVmxTrialOnCurrentCpu" in src
     assert "0x6ui64" in src  # FEATURE_CONTROL locked+disabled guard
+    assert "~(KAFFINITY)0" in src and "savedAffinity" not in src
 
 
 def test_intel_probe_checks_cpuid_before_vmx_msrs():

@@ -140,7 +140,6 @@ static EXTREME_CAPS ExtremeCollectCaps(void)
             EXTREME_VMX_TRIAL_CONTEXT ctx;
             PHYSICAL_ADDRESS highestAddr;
             PVOID region;
-            KAFFINITY savedAffinity;
             ULONG cpu;
 
             RtlZeroMemory(&ctx, sizeof(ctx));
@@ -154,12 +153,16 @@ static EXTREME_CAPS ExtremeCollectCaps(void)
                    design ran per-CPU DPCs that allocated memory at
                    DISPATCH_LEVEL and froze the whole machine on a real
                    PC - removed.) */
-                savedAffinity = KeSetSystemAffinityThread(~(KAFFINITY)0);
+                KeSetSystemAffinityThread(~(KAFFINITY)0);
                 for (cpu = 0; cpu < caps.Cores && cpu < 64; cpu++) {
                     KeSetSystemAffinityThread((KAFFINITY)1 << cpu);
                     ExtremeVmxTrialOnCurrentCpu(&ctx, region);
                 }
-                KeSetSystemAffinityThread(savedAffinity);
+                /* Restore full affinity (the IOCTL thread's normal state).
+                   Some header versions declare KeSetSystemAffinityThread
+                   returning void, so never rely on a previous-affinity
+                   return value (C2186 on a real machine). */
+                KeSetSystemAffinityThread(~(KAFFINITY)0);
                 MmFreeContiguousMemory(region);
                 caps.VmxOnSuccessMask = (UINT32)ctx.SuccessMask;
                 caps.VmxOnFailMask = (UINT32)ctx.FailMask;
