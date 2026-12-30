@@ -27,7 +27,7 @@ designed so M1/M2 don't change the app.
 ## What M0 does today
 
 - `\Device\ExtremeHypervisor` + `\\.\ExtremeHypervisor`, IOCTL `0x222000` (`EXTREME_GET_CAPS`)
-- Intel: VT-x/EPT (2 MB)/unrestricted-guest detection from MSRs + CPUID, then a **per-core VMXON trial** (via `KeGenericCallDpc`, CR4.VMXE save/restore) reporting success/fail masks
+- Intel: VT-x/EPT (2 MB)/unrestricted-guest detection from MSRs + CPUID, then a **per-core VMXON trial** (affinity-pinned per-core trial, CR4.VMXE save/restore) reporting success/fail masks
 - AMD: SVM + nested-paging (NPT) detection
 - Known M0 limits: masks track CPU 0–31; caps re-probed per IOCTL; no guest execution
 

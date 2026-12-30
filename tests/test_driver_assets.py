@@ -145,9 +145,10 @@ def test_driver_source_vendor_constants_and_header_independence():
     # 5-character constant (C2015), the AuthenticAMD constants were in the
     # wrong registers/order, and neither MAX_LARGE_INTEGER nor MAX_QUAD is
     # defined by the 26100 headers in the direct cl/link flow - so the
-    # source builds its PHYSICAL_ADDRESS explicitly and carries fallback
-    # prototypes for the KeGenericCallDpc trio (legal identical
-    # redeclarations if the headers do declare them).
+    # source builds its PHYSICAL_ADDRESS explicitly. The VMXON trial
+    # must NOT use the generic-DPC mechanism: per-CPU DPCs allocating
+    # memory at DISPATCH_LEVEL froze the whole machine on a real PC.
+    # It now pins the thread per CPU and trials inline at PASSIVE.
     src = (DRIVER / "src" / "ExtremeHypervisor.c").read_text(encoding="utf-8")
     assert "'letn'" in src and "'letna'" not in src
     assert "'htuA'" in src and "'DMAc'" in src
@@ -157,9 +158,10 @@ def test_driver_source_vendor_constants_and_header_independence():
     assert "regs[2] == 'Ieni'" not in src
     assert "MAX_QUAD" not in src and "MAX_LARGE_INTEGER" not in src
     assert "highestAddr.QuadPart" in src
-    assert "KeGenericCallDpc(PKDEFERRED_ROUTINE Routine, PVOID Context)" in src
-    assert "KeGenericCallDpc(ExtremeVmxTrialDpc, &ctx)" in src
-    assert "KeInitializeDpc(&dpc" not in src  # wrong API usage (crash bug)
+    assert "KeGenericCallDpc(" not in src  # froze the user machine (deadlock)
+    assert "KeSetSystemAffinityThread" in src
+    assert "ExtremeVmxTrialOnCurrentCpu" in src
+    assert "0x6ui64" in src  # FEATURE_CONTROL locked+disabled guard
 
 
 def test_intel_probe_checks_cpuid_before_vmx_msrs():

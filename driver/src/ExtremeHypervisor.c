@@ -19,16 +19,6 @@
 
 #include "ExtremeHypervisor.h"
 
-/* Fallback prototypes: some 26100 header flows do not declare the
-   KeGenericCallDpc trio (observed on a real machine's cl compile).
-   Identical redeclarations are legal C, so these are safe either way. */
-#ifndef NTKERNELAPI
-#define NTKERNELAPI
-#endif
-NTKERNELAPI VOID KeGenericCallDpc(PKDEFERRED_ROUTINE Routine, PVOID Context);
-NTKERNELAPI VOID KeSignalCallDpcSynchronize(VOID);
-NTKERNELAPI VOID KeSignalCallDpcDone(VOID);
-
 /* ------------------------------------------------------------------ */
 /* CPU feature detection                                              */
 /* ------------------------------------------------------------------ */
@@ -97,60 +87,43 @@ typedef struct _EXTREME_VMX_TRIAL_CONTEXT {
     UINT64 VmxonPhysicalAddress;
 } EXTREME_VMX_TRIAL_CONTEXT, *PEXTREME_VMX_TRIAL_CONTEXT;
 
-static void ExtremeVmxTrialDpc(
-    _In_ struct _KDPC *Dpc,
-    _In_opt_ PVOID DeferredContext,
-    _In_opt_ PVOID SystemArgument1,
-    _In_opt_ PVOID SystemArgument2)
+/* Runs on the CPU the caller has pinned this thread to, at
+   PASSIVE_LEVEL. The VMXON region is allocated once by the caller
+   and reused across CPUs. */
+static void ExtremeVmxTrialOnCurrentCpu(
+    _In_ PEXTREME_VMX_TRIAL_CONTEXT ctx,
+    _In_ PVOID region)
 {
-    PEXTREME_VMX_TRIAL_CONTEXT ctx = (PEXTREME_VMX_TRIAL_CONTEXT)DeferredContext;
     ULONG cpu = KeGetCurrentProcessorNumber();
-    UINT64 cr4;
+    UINT64 featureControl = __readmsr(0x3A); /* IA32_FEATURE_CONTROL */
+    UINT64 phys;
+    UINT64 oldCr4;
+    UINT64 vmxOnResult;
 
-    UNREFERENCED_PARAMETER(Dpc);
-    UNREFERENCED_PARAMETER(SystemArgument1);
-    UNREFERENCED_PARAMETER(SystemArgument2);
-
-    cr4 = __readmsr(0x3A); /* FEATURE_CONTROL snapshot (lock/VMX bits) */
-    (void)cr4;
-
-    /* Enable VMX in CR4 (bit 13), then try VMXON on a zeroed region
-       whose revision ID matches IA32_VMX_BASIC[30:0]. */
-    {
-        PHYSICAL_ADDRESS highestAddr;
-        PVOID region;
-        highestAddr.QuadPart = (ULONGLONG)-1; /* no upper bound */
-        region = MmAllocateContiguousMemory(PAGE_SIZE, highestAddr);
-        UINT64 phys;
-        UINT32 vmxBasicLo;
-        UINT64 oldCr4;
-        NTSTATUS vmxStatus;
-        UINT64 vmxOnResult;
-
-        if (region == NULL) {
-            InterlockedOr(&ctx->FailMask, (LONG)(1u << (cpu & 31)));
-            return;
-        }
-        RtlZeroMemory(region, PAGE_SIZE);
-        vmxBasicLo = (UINT32)(__readmsr(0x480) & 0x7FFFFFFFu);
-        *(PUSHORT)region = (USHORT)vmxBasicLo;
-        phys = MmGetPhysicalAddress(region).QuadPart;
-
-        oldCr4 = __readcr4();
-        __writecr4(oldCr4 | 0x2000ui64); /* CR4.VMXE */
-
-        /* __vmx_on returns 0 on success (CF/ZF clear path in MSVC intrin). */
-        vmxOnResult = __vmx_on((unsigned __int64 *)&phys);
-        vmxStatus = (vmxOnResult == 0) ? STATUS_SUCCESS : STATUS_UNSUCCESSFUL;
-        if (NT_SUCCESS(vmxStatus)) {
-            __vmx_off();
-            InterlockedOr(&ctx->SuccessMask, (LONG)(1u << (cpu & 31)));
-        } else {
-            InterlockedOr(&ctx->FailMask, (LONG)(1u << (cpu & 31)));
-        }
-        __writecr4(oldCr4);
-        MmFreeContiguousMemory(region);
+    /* Locked FEATURE_CONTROL with VMX disabled (BIOS lockdown):
+       VMXON would raise #GP. Skip instead of faulting the kernel. */
+    if ((featureControl & 0x1ui64) && ((featureControl & 0x6ui64) == 0)) {
+        InterlockedOr(&ctx->FailMask, (LONG)(1u << (cpu & 31)));
+        return;
     }
+
+    /* Zeroed region whose revision ID matches IA32_VMX_BASIC[30:0]. */
+    RtlZeroMemory(region, PAGE_SIZE);
+    *(PUSHORT)region = (USHORT)(__readmsr(0x480) & 0x7FFFFFFFu);
+    phys = MmGetPhysicalAddress(region).QuadPart;
+
+    oldCr4 = __readcr4();
+    __writecr4(oldCr4 | 0x2000ui64); /* CR4.VMXE */
+
+    /* __vmx_on returns 0 on success (CF/ZF clear path in MSVC intrin). */
+    vmxOnResult = __vmx_on((unsigned __int64 *)&phys);
+    if (vmxOnResult == 0) {
+        __vmx_off();
+        InterlockedOr(&ctx->SuccessMask, (LONG)(1u << (cpu & 31)));
+    } else {
+        InterlockedOr(&ctx->FailMask, (LONG)(1u << (cpu & 31)));
+    }
+    __writecr4(oldCr4);
 }
 
 static EXTREME_CAPS ExtremeCollectCaps(void)
@@ -165,16 +138,32 @@ static EXTREME_CAPS ExtremeCollectCaps(void)
         caps.Flags |= ExtremeProbeIntelCaps();
         if (caps.Flags & EXTREME_FLAG_VMX_SUPPORTED) {
             EXTREME_VMX_TRIAL_CONTEXT ctx;
+            PHYSICAL_ADDRESS highestAddr;
+            PVOID region;
+            KAFFINITY savedAffinity;
+            ULONG cpu;
+
             RtlZeroMemory(&ctx, sizeof(ctx));
-            /* KeGenericCallDpc runs the routine (with our context) on
-               every processor, then blocks until all have finished. */
-            KeGenericCallDpc(ExtremeVmxTrialDpc, &ctx);
-            /* Mandatory pair: without these the next KeGenericCallDpc
-               (or system DPC quiescing) can deadlock. */
-            KeSignalCallDpcSynchronize();
-            KeSignalCallDpcDone();
-            caps.VmxOnSuccessMask = (UINT32)InterlockedOr(&ctx.SuccessMask, 0);
-            caps.VmxOnFailMask = (UINT32)InterlockedOr(&ctx.FailMask, 0);
+            highestAddr.QuadPart = (ULONGLONG)-1; /* no upper bound */
+            region = MmAllocateContiguousMemory(PAGE_SIZE, highestAddr);
+            if (region == NULL) {
+                caps.VmxOnFailMask = 0xFFFFFFFFu;
+            } else {
+                /* Pin this thread to each CPU in turn and trial VMXON
+                   inline at PASSIVE_LEVEL. (The previous generic-DPC
+                   design ran per-CPU DPCs that allocated memory at
+                   DISPATCH_LEVEL and froze the whole machine on a real
+                   PC - removed.) */
+                savedAffinity = KeSetSystemAffinityThread(~(KAFFINITY)0);
+                for (cpu = 0; cpu < caps.Cores && cpu < 64; cpu++) {
+                    KeSetSystemAffinityThread((KAFFINITY)1 << cpu);
+                    ExtremeVmxTrialOnCurrentCpu(&ctx, region);
+                }
+                KeSetSystemAffinityThread(savedAffinity);
+                MmFreeContiguousMemory(region);
+                caps.VmxOnSuccessMask = (UINT32)ctx.SuccessMask;
+                caps.VmxOnFailMask = (UINT32)ctx.FailMask;
+            }
             if (caps.VmxOnSuccessMask != 0 &&
                 caps.VmxOnSuccessMask == (UINT32)((caps.Cores >= 32) ? 0xFFFFFFFFu
                                             : ((1u << caps.Cores) - 1u))) {
