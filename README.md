@@ -174,6 +174,33 @@ ExtremeAppPlayer ──► emulator.exe -avd ExtremeAppPlayer -accel on -gpu hos
   `developer.android.com`) or Eclipse Adoptium. No telemetry, no ads,
   no accounts.
 
+### "An emulator in Python? Performance ki chud gayi!" 😂
+
+Fair reaction — wrong conclusion. **Python here is the launcher, not the
+emulator.** Nothing that renders a frame or executes Android code runs
+in Python:
+
+| Job | Who does it | Language |
+|---|---|---|
+| Guest CPU execution | Windows Hypervisor (WHPX) runs the x86_64 guest on your bare CPU | Kernel / native |
+| Emulator machine (QEMU) | Google's official `emulator.exe` | C++ |
+| Game rendering | gfxstream on **your** GPU (Intel/AMD/NVIDIA driver) | Native GPU |
+| Keymapping input | Raw Input → Python glue → `sendevent` pipe | Python (thin) |
+| UI, settings, downloads, ADB | This app | Python + Qt |
+
+The Python layer only does button-pressing work: launch flags, window
+placement, keymap math, FPS polling (measured from `gfxinfo`, never
+faked). That glue costs milliseconds, not frames — at 60 FPS your frame
+budget is 16.6 ms and ~all of the guest+render work happens natively
+before Python even wakes up. Every PC emulator works this way: MSI and
+BlueStacks are also a frontend driving a native VM underneath — nobody
+renders PUBG in the UI language.
+
+If FPS is bad on a specific PC, it's settings/hardware, not Python:
+Memory Integrity (HVCI) ON, VT-x off in BIOS, TCG mode selected, 1080p
+on a weak GPU, or Android data on a spinning HDD. The Setup page checks
+the first two for you.
+
 ## Troubleshooting
 
 - **"Emulator exited immediately" / acceleration errors** — virtualization is
