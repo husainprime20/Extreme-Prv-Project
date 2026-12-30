@@ -136,12 +136,24 @@ if errorlevel 1 (
 
 echo.
 echo [3/5] Enabling Windows test-signing (takes effect after reboot)...
+bcdedit | findstr /I /C:"testsigning Yes" >nul 2>&1
+set "TS_WAS_ON=%errorlevel%"
 bcdedit /set testsigning on
 if errorlevel 1 (
     echo [ERROR] Could not enable test-signing.
     echo Most common cause: Secure Boot is ON in BIOS.
     echo Turn Secure Boot OFF in BIOS, boot Windows, run this script again.
     pause & exit /b 1
+)
+if not "%TS_WAS_ON%"=="0" (
+    echo.
+    echo ============================================================
+    echo  Test-signing was just enabled - Windows needs a REBOOT now.
+    echo  After reboot, run dev-test-driver.bat again: it will build,
+    echo  sign and load the driver, then run the checker.
+    echo ============================================================
+    pause
+    exit /b 0
 )
 
 echo.

@@ -119,6 +119,9 @@ def test_nuget_fallback_project_and_packages():
     # Elevation must be integrity-based (net session false-positives for
     # admin users and cert import to LocalMachine then fails denied).
     assert "S-1-16-12288" in bat and "RunAs" in bat
+    # First enable of test-signing needs a reboot before load - the
+    # script must stop gracefully there instead of erroring at sc start.
+    assert "TS_WAS_ON" in bat and "just enabled" in bat
 
 
 def test_driver_source_vendor_constants_and_header_independence():
