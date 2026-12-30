@@ -95,13 +95,20 @@ echo.
 echo NuGet MSBuild also needs the VSIX-registered toolset. Last resort:
 echo compiling directly with cl/link against the restored packages...
 call "%VS%\VC\Auxiliary\Build\vcvarsall.bat" x64 >nul 2>&1
-set "WDKP=%CD%\packages\Microsoft.Windows.WDK.x64.10.0.26100.6584"
-set "SDKP=%CD%\packages\Microsoft.Windows.SDK.CPP.10.0.26100.6584"
-if not exist "%WDKP%\c\Include\10.0.26100.0\km\ntddk.h" (echo [ERROR] WDK package headers missing - check packages folder & pause & exit /b 1)
+set "KITS=%ProgramFiles(x86)%\Windows Kits\10"
+set "KITS10=%KITS%\Include\10.0.26100.0"
+set "KITLIB=%KITS%\Lib\10.0.26100.0\km\x64"
+set "SDKINC=%KITS10%"
+if exist "%KITS10%\km\ntddk.h" goto :have_wdk
+set "KITS10=%CD%\packages\Microsoft.Windows.WDK.x64.10.0.26100.6584\c\Include\10.0.26100.0"
+set "KITLIB=%CD%\packages\Microsoft.Windows.WDK.x64.10.0.26100.6584\c\lib\km\x64"
+set "SDKINC=%CD%\packages\Microsoft.Windows.SDK.CPP.10.0.26100.6584\c\Include\10.0.26100.0"
+:have_wdk
+if not exist "%KITS10%\km\ntddk.h" (echo [ERROR] WDK headers not found - check WDK install and packages folder & pause & exit /b 1)
 if not exist "%CD%\x64\Release\obj-nuget-cl" mkdir "%CD%\x64\Release\obj-nuget-cl"
-cl /nologo /c /kernel /GS- /Gs9999999 /W3 /WX- /O2 /D_WIN64 /D_AMD64_ /DAMD64 /D_NT_TARGET_VERSION=0xA000010 /DWINVER=0x0A00 /D_WIN32_WINNT=0x0A00 /DPOOL_NX_OPTIN=1 /I"%WDKP%\c\Include\10.0.26100.0\km" /I"%WDKP%\c\Include\10.0.26100.0\shared" /I"%SDKP%\c\Include\10.0.26100.0\shared" /I"%SDKP%\c\Include\10.0.26100.0\ucrt" /I"%SDKP%\c\Include\10.0.26100.0\um" /Fo"%CD%\x64\Release\obj-nuget-cl\ExtremeHypervisor.obj" "%CD%\src\ExtremeHypervisor.c"
+cl /nologo /c /kernel /GS- /Gs9999999 /W3 /WX- /O2 /D_WIN64 /D_AMD64_ /DAMD64 /D_NT_TARGET_VERSION=0xA000010 /DNTDDI_VERSION=0x0A000008 /DPOOL_NX_OPTIN=1 /I"%KITS10%\km" /I"%KITS10%\shared" /I"%SDKINC%\shared" /I"%SDKINC%\ucrt" /I"%SDKINC%\um" /Fo"%CD%\x64\Release\obj-nuget-cl\ExtremeHypervisor.obj" "%CD%\src\ExtremeHypervisor.c"
 if errorlevel 1 (echo [ERROR] cl compile failed - see errors above & pause & exit /b 1)
-link /nologo /DRIVER:WDM /SUBSYSTEM:NATIVE,10.00 /ENTRY:DriverEntry /MACHINE:X64 /RELEASE /OUT:"%CD%\x64\Release\ExtremeHypervisor.sys" /PDB:"%CD%\x64\Release\ExtremeHypervisor.pdb" "%CD%\x64\Release\obj-nuget-cl\ExtremeHypervisor.obj" "%WDKP%\c\lib\km\x64\ntoskrnl.lib" "%WDKP%\c\lib\km\x64\hal.lib" "%WDKP%\c\lib\km\x64\wdm.lib" "%WDKP%\c\lib\km\x64\wdmsec.lib"
+link /nologo /DRIVER:WDM /SUBSYSTEM:NATIVE,10.00 /ENTRY:DriverEntry /MACHINE:X64 /RELEASE /OUT:"%CD%\x64\Release\ExtremeHypervisor.sys" /PDB:"%CD%\x64\Release\ExtremeHypervisor.pdb" "%CD%\x64\Release\obj-nuget-cl\ExtremeHypervisor.obj" "%KITLIB%\ntoskrnl.lib" "%KITLIB%\hal.lib" "%KITLIB%\wdm.lib" "%KITLIB%\wdmsec.lib"
 if errorlevel 1 (echo [ERROR] link failed - see errors above & pause & exit /b 1)
 echo Direct cl/link build succeeded.
 :build_ok

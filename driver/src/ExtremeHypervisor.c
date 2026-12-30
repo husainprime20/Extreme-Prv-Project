@@ -28,9 +28,9 @@ static UINT32 ExtremeDetectVendor(void)
     int regs[4] = {0, 0, 0, 0};
     __cpuid(regs, 0);
     /* regs[1]=EBX, regs[2]=ECX, regs[3]=EDX hold the vendor string */
-    if (regs[1] == 'uneG' && regs[2] == 'Ieni' && regs[3] == 'letna')
+    if (regs[1] == 'uneG' && regs[2] == 'Ieni' && regs[3] == 'letn')
         return EXTREME_VENDOR_INTEL;   /* "GenuineIntel" */
-    if (regs[1] == 'Auth' && regs[2] == 'cama' && regs[3] == 'itne')
+    if (regs[1] == 'htuA' && regs[2] == 'itne' && regs[3] == 'DMAc')
         return EXTREME_VENDOR_AMD;     /* "AuthenticAMD" */
     return EXTREME_VENDOR_UNKNOWN;
 }
@@ -104,7 +104,7 @@ static void ExtremeVmxTrialDpc(
     /* Enable VMX in CR4 (bit 13), then try VMXON on a zeroed region
        whose revision ID matches IA32_VMX_BASIC[30:0]. */
     {
-        PVOID region = MmAllocateContiguousMemory(PAGE_SIZE, MAX_LARGE_INTEGER);
+        PVOID region = MmAllocateContiguousMemory(PAGE_SIZE, MAX_QUAD);
         UINT64 phys;
         UINT32 vmxBasicLo;
         UINT64 oldCr4;

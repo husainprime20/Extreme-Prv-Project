@@ -117,6 +117,17 @@ def test_nuget_fallback_project_and_packages():
     assert "direct_build" in bat
 
 
+def test_driver_source_vendor_constants_and_maxquad():
+    # Regression from the first real cl compile (user PC): 'letna' was a
+    # 5-character constant (C2015), the AuthenticAMD constants were in the
+    # wrong registers/order, and MAX_LARGE_INTEGER is not defined by the
+    # kernel headers (MAX_QUAD is the canonical sentinel).
+    src = (DRIVER / "src" / "ExtremeHypervisor.c").read_text(encoding="utf-8")
+    assert "'letn'" in src and "'letna'" not in src
+    assert "'htuA'" in src and "'DMAc'" in src
+    assert "MAX_QUAD" in src and "MAX_LARGE_INTEGER" not in src
+
+
 def test_intel_probe_checks_cpuid_before_vmx_msrs():
     src = (DRIVER / "src" / "ExtremeHypervisor.c").read_text(encoding="utf-8")
     probe = src.split("ExtremeProbeIntelCaps")[1].split("ExtremeProbeAmdCaps")[0]
