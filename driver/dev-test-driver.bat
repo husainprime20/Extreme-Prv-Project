@@ -87,8 +87,23 @@ echo Building with NuGet WDK...
 "%MSBUILD%" "%~dp0ExtremeHypervisor.NuGet.vcxproj" /p:Configuration=Release /p:Platform=x64 /m /v:m > "%~dp0build-nuget.log" 2>&1
 set "BUILD_RC=%errorlevel%"
 type "%~dp0build-nuget.log"
-if not "%BUILD_RC%"=="0" (echo [ERROR] NuGet build failed too - see build-nuget.log & pause & exit /b 1)
+if not "%BUILD_RC%"=="0" goto :direct_build
 echo NuGet build succeeded.
+goto :build_ok
+:direct_build
+echo.
+echo NuGet MSBuild also needs the VSIX-registered toolset. Last resort:
+echo compiling directly with cl/link against the restored packages...
+call "%VS%\VC\Auxiliary\Build\vcvarsall.bat" x64 >nul 2>&1
+set "WDKP=%CD%\packages\Microsoft.Windows.WDK.x64.10.0.26100.6584"
+set "SDKP=%CD%\packages\Microsoft.Windows.SDK.CPP.10.0.26100.6584"
+if not exist "%WDKP%\c\Include\10.0.26100.0\km\ntddk.h" (echo [ERROR] WDK package headers missing - check packages folder & pause & exit /b 1)
+if not exist "%CD%\x64\Release\obj-nuget-cl" mkdir "%CD%\x64\Release\obj-nuget-cl"
+cl /nologo /c /kernel /GS- /Gs9999999 /W3 /WX- /O2 /D_WIN64 /D_AMD64_ /DAMD64 /D_NT_TARGET_VERSION=0xA000010 /DWINVER=0x0A00 /D_WIN32_WINNT=0x0A00 /DPOOL_NX_OPTIN=1 /I"%WDKP%\c\Include\10.0.26100.0\km" /I"%WDKP%\c\Include\10.0.26100.0\shared" /I"%SDKP%\c\Include\10.0.26100.0\shared" /I"%SDKP%\c\Include\10.0.26100.0\ucrt" /I"%SDKP%\c\Include\10.0.26100.0\um" /Fo"%CD%\x64\Release\obj-nuget-cl\ExtremeHypervisor.obj" "%CD%\src\ExtremeHypervisor.c"
+if errorlevel 1 (echo [ERROR] cl compile failed - see errors above & pause & exit /b 1)
+link /nologo /DRIVER:WDM /SUBSYSTEM:NATIVE,10.00 /ENTRY:DriverEntry /MACHINE:X64 /RELEASE /OUT:"%CD%\x64\Release\ExtremeHypervisor.sys" /PDB:"%CD%\x64\Release\ExtremeHypervisor.pdb" "%CD%\x64\Release\obj-nuget-cl\ExtremeHypervisor.obj" "%WDKP%\c\lib\km\x64\ntoskrnl.lib" "%WDKP%\c\lib\km\x64\hal.lib" "%WDKP%\c\lib\km\x64\wdm.lib" "%WDKP%\c\lib\km\x64\wdmsec.lib"
+if errorlevel 1 (echo [ERROR] link failed - see errors above & pause & exit /b 1)
+echo Direct cl/link build succeeded.
 :build_ok
 
 set "SYS=%CD%\x64\Release\ExtremeHypervisor.sys"

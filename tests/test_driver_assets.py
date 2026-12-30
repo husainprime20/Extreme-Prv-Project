@@ -109,6 +109,12 @@ def test_nuget_fallback_project_and_packages():
     assert "dist.nuget.org/win-x86-commandline/latest/nuget.exe" in bat
     assert "v6/latest" not in bat
     assert "curl.exe" in bat  # fallback downloader if PowerShell fails
+    # Third fallback: direct cl/link compile against restored NuGet packages
+    # (NuGet MSBuild still needs the VSIX-registered toolset - MSB8020 on
+    # machines where only headers/libs are portable).
+    assert "vcvarsall.bat" in bat
+    assert "/kernel" in bat and "DRIVER:WDM" in bat
+    assert "direct_build" in bat
 
 
 def test_intel_probe_checks_cpuid_before_vmx_msrs():
