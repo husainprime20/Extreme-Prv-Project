@@ -116,6 +116,9 @@ def test_nuget_fallback_project_and_packages():
     assert "/kernel" in bat and "DRIVER:WDM" in bat
     assert "direct_build" in bat
     assert "c\\lib\\10.0.26100.0\\km\\x64" in bat  # NuGet lib layout probe
+    # Elevation must be integrity-based (net session false-positives for
+    # admin users and cert import to LocalMachine then fails denied).
+    assert "S-1-16-12288" in bat and "RunAs" in bat
 
 
 def test_driver_source_vendor_constants_and_header_independence():

@@ -2,13 +2,12 @@
 setlocal
 cd /d "%~dp0"
 
-net session >nul 2>&1
-if %errorlevel% neq 0 (
-    echo [ERROR] This script needs Administrator rights.
-    echo Right-click dev-test-driver.bat -^> Run as administrator.
-    pause
-    exit /b 1
-)
+whoami /groups | findstr /C:"S-1-16-12288" >nul 2>&1
+if not errorlevel 1 goto :elevated
+echo Administrator confirmation needed - a UAC prompt will appear.
+powershell -NoProfile -Command "Start-Process -FilePath '%~f0' -WorkingDirectory '%~dp0' -Verb RunAs"
+exit /b 0
+:elevated
 
 echo ============================================================
 echo  ExtremeHypervisor M0 - one-click DEV test build + load
