@@ -37,7 +37,7 @@ designed so M1/M2 don't change the app.
 guide; `dev-test-driver.bat` (as administrator) finds VS + WDK, builds
 `ExtremeHypervisor.sln/.vcxproj`, test-signs (`dev-sign.ps1`), enables
 test-signing, loads the driver, and runs the checker.
-`dev-remove-driver.bat` cleans everything up afterwards.
+`dev-remove-driver.bat` cleans everything up afterwards. If the machine-installed toolset is missing (MSB8020), the script automatically falls back to `ExtremeHypervisor.NuGet.vcxproj` (NuGet WDK packages, 10.0.26100.6584) — no VS registration required.
 
 Manual route: open `ExtremeHypervisor.sln` in Visual Studio 2022
 (with the **Windows Driver Kit** installed), build Release | x64 →

@@ -63,21 +63,32 @@ echo [1/5] Building ExtremeHypervisor.sys (Release x64)...
 "%MSBUILD%" "%~dp0ExtremeHypervisor.vcxproj" /p:Configuration=Release /p:Platform=x64 /m /v:m > "%~dp0build.log" 2>&1
 set "BUILD_RC=%errorlevel%"
 type "%~dp0build.log"
-if not "%BUILD_RC%"=="0" (
-    echo [ERROR] Driver build failed - see errors above. Full log: build.log
-    findstr /C:"MSB8020" "%~dp0build.log" >nul 2>&1
-    if not errorlevel 1 (
-        echo.
-        echo MSB8020 detected: VS cannot find the kernel build toolset.
-        echo The WDK toolset is not registered in your VS yet. Fix:
-        echo   1. Open ExtremeHypervisor.sln in Visual Studio
-        echo   2. Right-click the solution -^> Retarget solution -^> OK
-        echo   3. Build once in VS -^> if it still fails, re-run the WDK
-        echo      installer, choose Repair, build again in VS
-        echo   4. Re-run this script
-    )
-    pause & exit /b 1
+if "%BUILD_RC%"=="0" goto :build_ok
+echo [ERROR] Classic build failed - see build.log above.
+findstr /C:"MSB8020" "%~dp0build.log" >nul 2>&1
+if errorlevel 1 (echo [ERROR] Not a toolset problem - see build.log for the real error. & pause & exit /b 1)
+echo.
+echo MSB8020: kernel toolset not registered in VS. Trying NuGet WDK build instead...
+echo First run downloads packages - needs internet, a few minutes.
+set "NUGET="
+if exist "%VS%\Common7\IDE\CommonExtensions\Microsoft\NuGet\nuget.exe" set "NUGET=%VS%\Common7\IDE\CommonExtensions\Microsoft\NuGet\nuget.exe"
+if not defined NUGET for /f "delims=" %%n in ('where nuget.exe 2^>nul') do if not defined NUGET set "NUGET=%%n"
+if not defined NUGET (
+    echo Downloading nuget.exe...
+    powershell -NoProfile -Command "Invoke-WebRequest https://dist.nuget.org/win-x86-commandline/v6/latest/nuget.exe -OutFile '%~dp0nuget.exe'"
+    if exist "%~dp0nuget.exe" set "NUGET=%~dp0nuget.exe"
 )
+if not defined NUGET (echo [ERROR] nuget.exe not available and download failed. & pause & exit /b 1)
+echo Restoring NuGet packages...
+"%NUGET%" restore "%CD%\packages.config" -PackagesDirectory "%CD%\packages"
+if errorlevel 1 (echo [ERROR] NuGet restore failed - check internet connection. & pause & exit /b 1)
+echo Building with NuGet WDK...
+"%MSBUILD%" "%~dp0ExtremeHypervisor.NuGet.vcxproj" /p:Configuration=Release /p:Platform=x64 /m /v:m > "%~dp0build-nuget.log" 2>&1
+set "BUILD_RC=%errorlevel%"
+type "%~dp0build-nuget.log"
+if not "%BUILD_RC%"=="0" (echo [ERROR] NuGet build failed too - see build-nuget.log & pause & exit /b 1)
+echo NuGet build succeeded.
+:build_ok
 
 set "SYS=%CD%\x64\Release\ExtremeHypervisor.sys"
 if not exist "%SYS%" (

@@ -70,13 +70,40 @@ def test_dev_bat_has_no_block_breaking_parens():
 
 def test_dev_bat_detects_msb8020_and_logs_build():
     # The script must capture the build log and call out MSB8020
-    # (kernel toolset not registered) with the retarget/repair fix,
-    # so the user sees the exact remedy instead of raw msbuild noise.
+    # (kernel toolset not registered) with an automatic NuGet fallback
+    # build, so the user sees progress instead of raw msbuild noise.
     bat = (DRIVER / "dev-test-driver.bat").read_text(encoding="utf-8", errors="ignore")
     assert "build.log" in bat
     assert "MSB8020" in bat
-    assert "Retarget solution" in bat
+    assert "NuGet WDK" in bat
     assert "BUILD_RC" in bat  # exit code captured before type resets it
+
+
+def test_nuget_fallback_project_and_packages():
+    # The MSB8020 escape hatch: a NuGet-based project modeled on the
+    # dokany/HyperDbg structure, pinned to the VS2022-matched
+    # 10.0.26100.6584 package family (verified against real projects).
+    pkgs = (DRIVER / "packages.config").read_text(encoding="utf-8")
+    for pid in (
+        "Microsoft.Windows.SDK.CPP",
+        "Microsoft.Windows.SDK.CPP.x64",
+        "Microsoft.Windows.WDK.x64",
+    ):
+        assert f'id="{pid}"' in pkgs
+    assert 'version="10.0.26100.6584"' in pkgs
+
+    tree = ET.parse(DRIVER / "ExtremeHypervisor.NuGet.vcxproj")
+    root = tree.getroot()
+    text = (DRIVER / "ExtremeHypervisor.NuGet.vcxproj").read_text(encoding="utf-8")
+    assert "Microsoft.Windows.WDK.x64.props" in text
+    assert "EnsureNuGetPackageBuildImports" in text
+    compiles = {el.get("Include") for el in root.iter(f"{NS}ClCompile")}
+    assert r"src\ExtremeHypervisor.c" in compiles
+
+    # The dev script must fall back to NuGet on MSB8020 and restore first.
+    bat = (DRIVER / "dev-test-driver.bat").read_text(encoding="utf-8", errors="ignore")
+    assert "ExtremeHypervisor.NuGet.vcxproj" in bat
+    assert "restore" in bat and "packages.config" in bat
 
 
 def test_intel_probe_checks_cpuid_before_vmx_msrs():
