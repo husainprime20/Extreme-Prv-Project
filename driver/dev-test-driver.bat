@@ -58,6 +58,13 @@ if not exist "%MSBUILD%" (
 )
 
 echo.
+sc query ExtremeHypervisor >nul 2>&1
+if %errorlevel%==0 (
+    sc stop ExtremeHypervisor >nul 2>&1
+    sc delete ExtremeHypervisor >nul 2>&1
+    timeout /t 2 /nobreak >nul
+)
+
 echo [1/5] Building ExtremeHypervisor.sys (Release x64)...
 "%MSBUILD%" "%~dp0ExtremeHypervisor.vcxproj" /p:Configuration=Release /p:Platform=x64 /m /v:m > "%~dp0build.log" 2>&1
 set "BUILD_RC=%errorlevel%"

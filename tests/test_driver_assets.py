@@ -125,6 +125,9 @@ def test_nuget_fallback_project_and_packages():
     # bcdedit pads values into columns (many spaces) - the single-space
     # pattern "testsigning Yes" never matches; chain two findstr calls.
     assert '| findstr /C:"Yes"' in bat
+    # A still-loaded driver locks its .sys image; the rebuild must
+    # stop+delete the old service BEFORE linking (LNK1104 otherwise).
+    assert bat.index("sc stop ExtremeHypervisor") < bat.index("[1/5]")
 
 
 def test_dev_sign_repairs_cert_store_acls():
