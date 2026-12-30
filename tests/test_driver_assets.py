@@ -124,6 +124,16 @@ def test_nuget_fallback_project_and_packages():
     assert "TS_WAS_ON" in bat and "just enabled" in bat
 
 
+def test_dev_sign_repairs_cert_store_acls():
+    # On debloated Windows images the LocalMachine cert-store ACLs can be
+    # broken, failing Import-Certificate with Access Denied even for
+    # administrators. dev-sign.ps1 must repair ACLs and fall back to
+    # certutil instead of dying at the first import.
+    ps1 = (DRIVER / "dev-sign.ps1").read_text(encoding="utf-8")
+    assert "SystemCertificates" in ps1 and "Set-Acl" in ps1
+    assert "certutil.exe" in ps1
+
+
 def test_driver_source_vendor_constants_and_header_independence():
     # Regressions from the first real cl compile (user PC): 'letna' was a
     # 5-character constant (C2015), the AuthenticAMD constants were in the
