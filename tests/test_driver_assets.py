@@ -122,6 +122,9 @@ def test_nuget_fallback_project_and_packages():
     # First enable of test-signing needs a reboot before load - the
     # script must stop gracefully there instead of erroring at sc start.
     assert "TS_WAS_ON" in bat and "just enabled" in bat
+    # bcdedit pads values into columns (many spaces) - the single-space
+    # pattern "testsigning Yes" never matches; chain two findstr calls.
+    assert '| findstr /C:"Yes"' in bat
 
 
 def test_dev_sign_repairs_cert_store_acls():

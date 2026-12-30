@@ -136,7 +136,7 @@ if errorlevel 1 (
 
 echo.
 echo [3/5] Enabling Windows test-signing (takes effect after reboot)...
-bcdedit | findstr /I /C:"testsigning Yes" >nul 2>&1
+bcdedit | findstr /I /C:"testsigning" | findstr /C:"Yes" >nul 2>&1
 set "TS_WAS_ON=%errorlevel%"
 bcdedit /set testsigning on
 if errorlevel 1 (
