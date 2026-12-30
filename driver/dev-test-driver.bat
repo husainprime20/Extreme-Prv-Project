@@ -60,15 +60,22 @@ if not exist "%MSBUILD%" (
 
 echo.
 echo [1/5] Building ExtremeHypervisor.sys (Release x64)...
-"%MSBUILD%" "%~dp0ExtremeHypervisor.vcxproj" /p:Configuration=Release /p:Platform=x64 /m /v:m
-if errorlevel 1 (
-    echo [ERROR] Driver build failed - see errors above.
-    echo If you see error MSB8020 about Platform Toolset: your WDK version
-    echo does not match your Visual Studio version. Fix:
-    echo   1. Open ExtremeHypervisor.sln in Visual Studio
-    echo   2. Right-click the solution -^> Retarget solution -^> OK
-    echo   3. Build once in VS, then re-run this script
-    echo Or install the WDK that matches your VS2022 version and re-run.
+"%MSBUILD%" "%~dp0ExtremeHypervisor.vcxproj" /p:Configuration=Release /p:Platform=x64 /m /v:m > "%~dp0build.log" 2>&1
+set "BUILD_RC=%errorlevel%"
+type "%~dp0build.log"
+if not "%BUILD_RC%"=="0" (
+    echo [ERROR] Driver build failed - see errors above. Full log: build.log
+    findstr /C:"MSB8020" "%~dp0build.log" >nul 2>&1
+    if not errorlevel 1 (
+        echo.
+        echo MSB8020 detected: VS cannot find the kernel build toolset.
+        echo The WDK toolset is not registered in your VS yet. Fix:
+        echo   1. Open ExtremeHypervisor.sln in Visual Studio
+        echo   2. Right-click the solution -^> Retarget solution -^> OK
+        echo   3. Build once in VS -^> if it still fails, re-run the WDK
+        echo      installer, choose Repair, build again in VS
+        echo   4. Re-run this script
+    )
     pause & exit /b 1
 )
 

@@ -68,6 +68,17 @@ def test_dev_bat_has_no_block_breaking_parens():
     assert 'findstr /I /C:"ntddk.h"' in bat
 
 
+def test_dev_bat_detects_msb8020_and_logs_build():
+    # The script must capture the build log and call out MSB8020
+    # (kernel toolset not registered) with the retarget/repair fix,
+    # so the user sees the exact remedy instead of raw msbuild noise.
+    bat = (DRIVER / "dev-test-driver.bat").read_text(encoding="utf-8", errors="ignore")
+    assert "build.log" in bat
+    assert "MSB8020" in bat
+    assert "Retarget solution" in bat
+    assert "BUILD_RC" in bat  # exit code captured before type resets it
+
+
 def test_intel_probe_checks_cpuid_before_vmx_msrs():
     src = (DRIVER / "src" / "ExtremeHypervisor.c").read_text(encoding="utf-8")
     probe = src.split("ExtremeProbeIntelCaps")[1].split("ExtremeProbeAmdCaps")[0]
